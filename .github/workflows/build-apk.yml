@@ -11,6 +11,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Locate project (folder containing package.json)
+        id: p
+        run: |
+          F=$(find . -maxdepth 3 -name package.json -not -path '*/node_modules/*' | head -1)
+          if [ -z "$F" ]; then echo "package.json not found"; ls -R | head -50; exit 1; fi
+          D=$(dirname "$F")
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+          echo "Project dir: $D"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -26,13 +34,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.2.1
-      - run: npm install
-      - run: npx cap sync android
+      - name: npm install
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: npm install
+      - name: cap sync
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: npx cap sync android
       - name: Build debug APK
-        working-directory: android
+        working-directory: ${{ steps.p.outputs.dir }}/android
         run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: warehouse-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.p.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
