@@ -1,0 +1,6 @@
+{
+  "appId": "com.example.warehouse",
+  "appName": "倉管盤點",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
