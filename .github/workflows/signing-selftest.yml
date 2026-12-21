@@ -1,6 +1,8 @@
 name: Signing self-test (temporary, uploads nothing)
 on:
-  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-15v7ee]
+    paths: ['.github/workflows/signing-selftest.yml']
 permissions:
   contents: read
 jobs:
