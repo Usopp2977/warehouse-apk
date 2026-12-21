@@ -407,14 +407,16 @@ async function makeCloudDb(conn){
   const app=firebase.apps.length?firebase.app():firebase.initializeApp(conn.c);
   const au=firebase.auth();
   const cur=await new Promise(r=>{const u=au.onAuthStateChanged(x=>{u();r(x)})});
-  if(!cur)await au.signInAnonymously();
+  if(!cur){const e=new Error('login-required');e.code='auth/login-required';throw e}
   const fs=firebase.firestore();
   try{await fs.enablePersistence({synchronizeTabs:true})}catch{}
   const root=fs.collection('teams').doc(conn.t);
   const clean=d=>JSON.parse(JSON.stringify(d));
   const doc=p=>{const i=p.indexOf('/'),r=root.collection(p.slice(0,i)).doc(p.slice(i+1));return {id:r.id,set:d=>r.set(clean(d)),update:d=>r.update(clean(d)),delete:()=>r.delete(),get:()=>r.get(),onSnapshot:(f,e)=>r.onSnapshot(f,e)}};
-  return {doc,collection:n=>root.collection(n),ready:Promise.resolve(),cloud:true};
+  return {doc,collection:n=>root.collection(n),ready:Promise.resolve(),cloud:true,uid:cur.uid,email:cur.email||''};
 }
+/* 員工登入（Email／密碼）。不使用匿名登入。 */
+const AUTH_ERR=c=>/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'Email 或密碼不對。':/too-many-requests/.test(c)?'嘗試次數太多，請稍後再試。':/network/.test(c)?'連不上網路。':/operation-not-allowed|admin-restricted/.test(c)?'Firebase 還沒啟用 Email／密碼登入（Authentication → Sign-in method）。':/user-disabled/.test(c)?'這個帳號已被停用。':'登入失敗：'+c;
 function parseConn(text){
   text=String(text||'').trim();if(!text)return null;
   try{const j=JSON.parse(decodeURIComponent(escape(atob(text))));if(j&&j.c&&j.c.apiKey&&j.t)return j}catch{}
@@ -447,29 +449,23 @@ function syncCard(){
       <ol class="small" style="padding-left:18px;margin:8px 0;line-height:1.7">
         <li>到 console.firebase.google.com，用 Google 帳號建立專案（可關閉 Analytics）。</li>
         <li>左邊「Build → Firestore Database」→ 建立資料庫，位置選 asia-east1（台灣），用「正式版模式」。</li>
-        <li>「Build → Authentication → Sign-in method」，啟用「匿名」。</li>
-        <li>回到 Firestore →「規則」，貼上下面的規則後發布。</li>
+        <li>「Build → Authentication → Sign-in method」，啟用「電子郵件／密碼」（不要啟用匿名）。</li>
+        <li>Authentication → Users → 新增使用者，為每位員工建立 Email 與密碼，並複製每個人的使用者 UID。</li>
+        <li>Firestore →「規則」，貼上專案提供的 <b>firestore.rules</b> 內容後發布（說明文件有完整內容）。</li>
         <li>專案設定（齒輪）→「您的應用程式」→ 新增網頁應用程式（&lt;/&gt;）→ 複製 firebaseConfig，貼到上面的欄位。</li>
+        <li>第一位管理員：Firestore 手動建立 <code>teams/共用代碼/members/該管理員的UID</code>，欄位 name（文字）、role＝<code>admin</code>、active＝true（布林）。其他員工之後由管理員在 App 內新增。</li>
       </ol>
-      <pre style="white-space:pre-wrap;font-size:12px;background:var(--bg-2,rgba(127,127,127,.12));padding:8px;border-radius:8px;user-select:all">rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /teams/{team}/{document=**} {
-      allow read, write: if request.auth != null;
-    }
-  }
-}</pre>
-      <p class="small muted">共用代碼等於這份資料的「鑰匙」，只給需要的同事，不要公開。</p>
+      <p class="small muted">員工要用自己的帳號登入；沒有加入成員名單的帳號看不到任何資料。</p>
     </details></section>`;
 }
 let db=null;
 const S={items:[],locs:[],counts:[],stock:[],moves:[],meta:{opened:false},tab:'find',recent:[],plans:[],tool:'select',zoom:1,form:{},seg:'items',stockBy:'pn',mtype:'in',sheet:false,confirm:null,busy:false,prog:'',loaded:{},slow:false,err:''};
 try{S.form.who=localStorage.getItem('who')||''}catch{}
 try{S.recent=JSON.parse(localStorage.getItem('recentQ')||'[]').slice(0,6)}catch{S.recent=[]}
-const who=()=>(S.form.who||'').trim()||'未署名';
+const who=()=>S.me?S.me.name:((S.form.who||'').trim()||'未署名');
 
 function toast(msg,kind){const t=$('#toast');t.textContent=msg;t.className=kind||'';t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,2600)}
-async function w(fn){try{await fn();return true}catch(e){toast('儲存失敗：'+(e.code==='quota_exceeded'?'資料量已達上限，請先刪除不用的資料':(e.message||e.code||'請稍後再試')),'bad');return false}}
+async function w(fn){if(S.me&&S.me.role==='viewer'){toast('唯讀帳號不能修改資料','bad');return false}try{await fn();return true}catch(e){toast('儲存失敗：'+(e.code==='quota_exceeded'?'資料量已達上限，請先刪除不用的資料':(e.message||e.code||'請稍後再試')),'bad');return false}}
 
 /* ---------- derived ---------- */
 function ctx(){
@@ -1605,13 +1601,13 @@ const A={
     const cn=parseConn($('#fb-cfg')?.value);
     if(!cn){S.fbMsg={t:'bad',m:'讀不到設定。請貼上完整的 firebaseConfig（要有 apiKey 和 projectId），或其他裝置給你的連線碼。'};render();return}
     if(!cn.t)cn.t=(($('#fb-team')?.value||'').trim().replace(/[^A-Za-z0-9_-]/g,''))||newTeam();
-    S.fbBusy='測試連線中…';S.fbMsg=null;render();
+    S.fbBusy='檢查設定中…';S.fbMsg=null;render();
     try{
-      const t=await makeCloudDb(cn);await t.doc('meta/state').get();
-      setConn(cn);S.fbBusy='';S.fbMsg={t:'ok',m:'連線成功，重新載入中…'};render();setTimeout(()=>location.reload(),600);
+      await loadFirebase();if(!firebase.apps.length)firebase.initializeApp(cn.c);
+      setConn(cn);S.fbBusy='';S.fbMsg={t:'ok',m:'設定完成，重新載入後請用員工帳號登入。'};render();setTimeout(()=>location.reload(),900);
     }catch(e){
       const c=e&&(e.code||e.message)||'unknown';
-      S.fbBusy='';S.fbMsg={t:'bad',m:/operation-not-allowed|admin-restricted/.test(c)?'還沒啟用「匿名」登入：Authentication → Sign-in method → 匿名。':/permission/.test(c)?'權限被擋住，請檢查 Firestore 規則是否已貼上並發布。':/load/.test(c)?'讀不到 Firebase 元件，請確認網路。':'連線失敗：'+c};render();
+      S.fbBusy='';S.fbMsg={t:'bad',m:/load/.test(c)?'讀不到 Firebase 元件，請確認網路。':'連線失敗：'+c};render();
     }
   },
   async fbCopy(){const cn=getConn();if(!cn)return;try{await navigator.clipboard.writeText(encConn(cn));toast('已複製連線碼，貼到其他裝置即可')}catch{S.fbMsg={t:'',m:'無法自動複製，請改用手動：'+encConn(cn)};render()}},
@@ -1987,10 +1983,50 @@ function extraCard(){
     <div class="row"><input id="x-days" type="number" min="1" inputmode="numeric" data-k="sdays" value="${esc(S.form.sdays!=null?S.form.sdays:staleN())}"><button class="btn" data-act="saveDays">儲存</button></div>
     <div class="row" style="margin-top:12px"><button class="btn grow" data-act="qrAll">列印儲位 QR 標籤</button><button class="btn grow" data-act="qrScan">掃 QR</button></div>
     <div class="row" style="margin-top:8px"><button class="btn grow" data-act="report">週報</button><button class="btn grow" data-act="seg" data-v="trash">回收區${S.trash.length?`（${S.trash.length}）`:''}</button></div>
-    <label for="x-pin" style="margin-top:12px">管理者密碼 ${pin?'<span class="pill ok">已啟用</span>':'<span class="pill mute">未設定</span>'}</label>
+    ${S.me?accountBlock():`<label for="x-pin" style="margin-top:12px">管理者密碼 ${pin?'<span class="pill ok">已啟用</span>':'<span class="pill mute">未設定</span>'}</label>
     <p class="small muted" style="margin:0 0 6px">啟用後，刪除類的操作要先輸入密碼。這只是防誤觸，不是嚴格的資安防護。</p>
-    <div class="row"><input id="x-pin" type="password" inputmode="numeric" autocomplete="off" data-k="newpin" placeholder="新密碼（4 碼以上）" value="${esc(S.form.newpin||'')}"><button class="btn" data-act="pinSet">${pin?'更換':'設定'}</button>${pin?`<button class="btn" data-act="pinClear">移除</button>`:''}</div></section>`;
+    <div class="row"><input id="x-pin" type="password" inputmode="numeric" autocomplete="off" data-k="newpin" placeholder="新密碼（4 碼以上）" value="${esc(S.form.newpin||'')}"><button class="btn" data-act="pinSet">${pin?'更換':'設定'}</button>${pin?`<button class="btn" data-act="pinClear">移除</button>`:''}</div>`}</section>`;
 }
+const ROLE_TXT={admin:'管理員',warehouse:'倉管',viewer:'唯讀'};
+function accountBlock(){
+  const m=S.me,adm=m.role==='admin';
+  const rows=(S.members||[]).map(x=>`<div class="item"><div class="t"><span class="pn" style="font-family:var(--sans)">${esc(x.name||'')}${x.id===m.uid?'（你）':''}</span><span class="small muted mono" style="word-break:break-all">${esc(x.id)}</span></div>
+    ${x.id===m.uid?`<span class="pill ok">${ROLE_TXT[x.role]||x.role}</span>`:`<select data-act="memRole" data-uid="${esc(x.id)}" aria-label="角色" style="width:auto;min-height:36px">${['admin','warehouse','viewer'].map(r=>`<option value="${r}" ${x.role===r?'selected':''}>${ROLE_TXT[r]}</option>`).join('')}</select>
+    <button class="btn sm ${x.active?'':'danger'}" data-act="memActive" data-uid="${esc(x.id)}">${x.active?'停用':'已停用・啟用'}</button>`}</div>`).join('');
+  return `<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><div class="title" style="margin-bottom:6px">我的帳號</div>
+    <p class="small" style="margin:0 0 8px">${esc(m.name)}・${ROLE_TXT[m.role]||m.role}<br><span class="muted">${esc(m.email)}</span></p>
+    <button class="btn" data-act="logout">登出</button>
+    ${adm?`<div class="title" style="margin:16px 0 6px">成員管理</div><div class="list">${rows||'<p class="small muted">尚無成員資料</p>'}</div>
+    <label for="mm-uid">新增成員（先在 Firebase Authentication 建立帳號，再貼上該帳號的 UID）</label>
+    <input id="mm-uid" type="text" data-k="muid" autocomplete="off" autocapitalize="off" placeholder="使用者 UID" value="${esc(S.form.muid||'')}">
+    <div class="row" style="margin-top:8px"><input id="mm-name" type="text" data-k="mname2" maxlength="12" placeholder="姓名" autocomplete="off" value="${esc(S.form.mname2||'')}"><select data-k="mrole2" aria-label="角色" style="width:auto"><option value="warehouse" ${S.form.mrole2!=='viewer'&&S.form.mrole2!=='admin'?'selected':''}>倉管</option><option value="viewer" ${S.form.mrole2==='viewer'?'selected':''}>唯讀</option><option value="admin" ${S.form.mrole2==='admin'?'selected':''}>管理員</option></select><button class="btn primary" data-act="memAdd">新增</button></div>`:''}</div>`;
+}
+document.addEventListener('change',e=>{const t=e.target;if(t&&t.tagName==='SELECT'&&t.dataset&&t.dataset.act==='memRole')A.memRole(t.dataset,t)});
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&!e.isComposing&&t&&t.id==='lg-pw'){e.preventDefault();A.login()}});
+Object.assign(A,{
+  blockedRetry(){location.reload()},
+  fbOffLogin(){setConn(null);location.reload()},
+  async logout(){try{await firebase.auth().signOut()}catch{}location.reload()},
+  async login(){
+    const em=String(S.form.lem||'').trim(),pw=String(S.form.lpw||'');
+    if(!em||!pw){S.loginMsg='請輸入 Email 與密碼。';render();return}
+    S.loginBusy=1;S.loginMsg='';render();
+    try{await firebase.auth().signInWithEmailAndPassword(em,pw);S.form.lpw='';location.reload()}
+    catch(e){S.loginBusy=0;S.loginMsg=AUTH_ERR((e&&(e.code||e.message))||'');render()}
+  },
+  async loginReset(){
+    const em=String(S.form.lem||'').trim();if(!em){S.loginMsg='請先輸入 Email，再按「忘記密碼」。';render();return}
+    try{await firebase.auth().sendPasswordResetEmail(em);S.loginMsg='已寄出重設密碼信，請到信箱查看。'}catch(e){S.loginMsg=AUTH_ERR((e&&(e.code||e.message))||'')}render();
+  },
+  async memAdd(){
+    const uid=String(S.form.muid||'').trim(),name=String(S.form.mname2||'').trim(),role=['admin','warehouse','viewer'].includes(S.form.mrole2)?S.form.mrole2:'warehouse';
+    if(!/^[A-Za-z0-9]{10,40}$/.test(uid)){toast('UID 格式不對，請從 Firebase Authentication 複製','bad');return}
+    if(!name){toast('請輸入姓名','bad');return}
+    if(await w(()=>db.doc('members/'+uid).set({name,role,active:true,createdAt:Date.now(),createdBy:S.me.uid}))){S.form.muid='';S.form.mname2='';render();toast('已新增成員')}
+  },
+  async memRole(d,el){const role=el&&el.value;const x=(S.members||[]).find(m=>m.id===d.uid);if(!x||x.role===role||!['admin','warehouse','viewer'].includes(role))return;if(await w(()=>db.doc('members/'+d.uid).update({role})))toast('已更新角色')},
+  async memActive(d){const x=(S.members||[]).find(m=>m.id===d.uid);if(!x||d.uid===S.me.uid)return;if(await w(()=>db.doc('members/'+d.uid).update({active:!x.active})))toast(x.active?'已停用':'已啟用')},
+});
 function trashCard(){
   const L=S.trash;
   return `<section class="card"><div class="row"><div class="title grow" style="margin:0">回收區</div>${L.length?`<button class="btn sm danger ${S.confirm==='tclr'?'armed':''}" data-act="trashClear">${S.confirm==='tclr'?'確定，全部永久刪除':'清空'}</button>`:''}</div>
@@ -2076,6 +2112,7 @@ function purgeTrash(){if(S.purged||!S.loaded.trash)return;S.purged=1;S.trash.fil
 /* ---- 管理者密碼 ---- */
 const ADMIN=new Set(['delItem','delLoc','delPlan','delMove','delAllMoves','delApproved','delCount','clearSample','trashDel','trashClear','reset','pinSet','pinClear']);
 function adminGate(act,d){
+  if(S.me){if(!ADMIN.has(act)||S.me.role==='admin')return false;toast('這個操作只有管理員可以執行','bad');return true}
   if(!ADMIN.has(act)||!S.meta.adminPin||S.adminOK>Date.now())return false;
   S.pin={act,d:{...d}};render();return true;
 }
@@ -2236,14 +2273,18 @@ function renderXo(){
   purgeTrash();
   const up=$('#upd');if(up){const on=S.upd&&!S.updHide;up.hidden=!on;if(on&&!up.innerHTML)up.innerHTML=`<span class="grow">有新版本可以使用</span><button class="btn sm primary" data-act="reload">立即更新</button><button class="btn sm" data-act="updLater">稍後</button>`}
   const el=$('#xo');let kind='',key='',html='';
-  if(S.pin){kind='pin';key='pin';html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 8px">需要管理者密碼</h2><input id="pin-in" type="password" inputmode="numeric" autocomplete="off" data-k="pinin" placeholder="輸入密碼" value="${esc(S.form.pinin||'')}"><p id="pin-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="pinGo">確定</button><button class="btn grow" data-act="pinCancel">取消</button></div><p class="small muted" style="margin:8px 0 0">通過後 10 分鐘內不用再輸入。</p></div>`}
+  if(S.needLogin&&!S.exit){kind='login';key='login'+(S.loginBusy?1:0)+(S.loginMsg||'');html=`<div class="panel" role="dialog" style="align-self:center;border-radius:14px;margin:0 12px;max-width:420px"><h2 style="font-size:20px;margin:0 0 4px">倉管盤點</h2><p class="small muted" style="margin:0 0 12px">請用員工帳號登入（共用代碼：${esc(S.cloud||'')}）</p><label for="lg-em">Email</label><input id="lg-em" type="text" inputmode="email" autocomplete="username" autocapitalize="off" data-k="lem" value="${esc(S.form.lem||'')}"><label for="lg-pw">密碼</label><input id="lg-pw" type="password" autocomplete="current-password" data-k="lpw" data-enter="login" value="${esc(S.form.lpw||'')}"><p class="hint ${S.loginMsg&&!/已寄出/.test(S.loginMsg)?'bad':'ok'}" role="alert">${esc(S.loginMsg||'')}</p><button class="btn primary big" data-act="login" ${S.loginBusy?'disabled':''}>${S.loginBusy?'登入中…':'登入'}</button><div class="row" style="margin-top:8px"><button class="btn grow" data-act="loginReset">忘記密碼</button><button class="btn grow danger" data-act="fbOffLogin">改用本機資料</button></div></div>`}
+  else if(S.blocked&&!S.exit){kind='blocked';key='blocked'+S.blocked.why;html=`<div class="panel" role="alertdialog" style="align-self:center;border-radius:14px;margin:0 12px;max-width:420px"><h2 style="font-size:18px;margin:0 0 8px">${S.blocked.why==='net'?'讀不到成員資料':'這個帳號還不能使用'}</h2><p class="small" style="margin:0 0 10px">${S.blocked.why==='net'?'請確認網路後重試。':S.blocked.why==='off'?'這個帳號已被管理員停用。':'你已登入，但管理員還沒把你加入成員名單。'}</p><p class="small muted" style="margin:0 0 4px">登入帳號：${esc(S.blocked.email||'')}</p>${S.blocked.why==='net'?'':`<p class="small muted" style="margin:0 0 4px">把下面的 UID 傳給管理員：</p><p class="mono small" style="word-break:break-all;user-select:all;background:var(--sunk);padding:8px;border-radius:8px;margin:0 0 12px">${esc(S.blocked.uid)}</p>`}<div class="row"><button class="btn primary grow" data-act="blockedRetry">重新檢查</button><button class="btn grow" data-act="logout">登出</button></div></div>`}
+  else if(S.exit){kind='exit';key='exit';html=`<div class="panel" role="alertdialog" aria-label="離開確認"><h2 style="font-size:18px;margin:0 0 8px">要離開倉管盤點嗎？</h2><p class="small muted" style="margin:0 0 14px">資料已自動儲存，離開不會遺失。</p><div class="row"><button class="btn primary grow big" data-act="exitCancel">留下來</button><button class="btn grow big" data-act="exitGo">離開</button></div></div>`}
+  else if(S.pin){kind='pin';key='pin';html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 8px">需要管理者密碼</h2><input id="pin-in" type="password" inputmode="numeric" autocomplete="off" data-k="pinin" placeholder="輸入密碼" value="${esc(S.form.pinin||'')}"><p id="pin-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="pinGo">確定</button><button class="btn grow" data-act="pinCancel">取消</button></div><p class="small muted" style="margin:8px 0 0">通過後 10 分鐘內不用再輸入。</p></div>`}
   else if(S.bulk){kind='bulk';key='bulk'+S.bulk.from;const n=S.stock.filter(s=>s.loc===S.bulk.from).length;html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 4px">整個儲位搬走</h2><p class="small muted" style="margin:0 0 10px">把 <b>${esc(S.bulk.from)}</b> 的 ${n} 項庫存全部移到另一個儲位。數量會加到對方原有的庫存上，並留下移庫紀錄。</p><label for="bk-to">搬到</label><input id="bk-to" type="text" data-k="bto" list="dl-bk" autocomplete="off" autocapitalize="characters" value="${esc(S.form.bto||'')}"><datalist id="dl-bk">${S.locs.filter(l=>l.code!==S.bulk.from).map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||'')}</option>`).join('')}</datalist><p id="bk-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="bulkGo">搬移</button><button class="btn grow" data-act="bulkCancel">取消</button></div></div>`}
   else if(S.vis){kind='vis';key='vis'+(S.vis.rev||0);html=visHtml(S.vis)}
   else if(S.asm){kind='asm';key='asm'+S.asm.rev;html=asmHtml(S.asm)}
   else if(S.rep){kind='rep';key='rep';html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">週報</h2><button class="btn sm" data-act="repClose">關閉</button></div><textarea id="rp-text" class="plain" style="min-height:260px">${esc(S.rep.text)}</textarea><div class="row" style="margin-top:12px">${navigator.share?`<button class="btn primary grow" data-act="repShare">分享…</button>`:''}<button class="btn ${navigator.share?'':'primary'} grow" data-act="repCopy">複製</button><button class="btn grow" data-act="repPrint">列印／PDF</button></div><button class="btn" style="width:100%;margin-top:8px" data-act="repXls">匯出 Excel（多個工作表）</button></div>`}
   else if(S.qr){kind='qr';key='qr'+S.qr.locs.join('|');html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">儲位 QR 標籤（${S.qr.locs.length}）</h2><button class="btn sm" data-act="qrClose">關閉</button></div><p class="small muted" style="margin:0 0 8px">貼在櫃子上，用「掃 QR」一掃就開啟該儲位的核對畫面。</p><div class="qrgrid" style="max-height:48vh;overflow:auto">${S.qr.locs.map(labelHtml).join('')}</div><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="qrPrint">列印</button><button class="btn grow" data-act="qrPng">下載圖片</button></div></div>`}
   else if(S.qrs){kind='qrs';key='qrs';html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">掃 QR 開啟儲位</h2><button class="btn sm" data-act="qrScanClose">關閉</button></div><video id="qr-vid" playsinline muted hidden style="width:100%;border-radius:8px;margin-bottom:8px;background:#000"></video><div class="row"><label class="btn primary grow big" for="qr-file" style="min-height:52px">拍照掃描</label>${navigator.mediaDevices&&navigator.mediaDevices.getUserMedia?`<button class="btn grow" style="min-height:52px" data-act="qrCam">即時掃描</button>`:''}</div><input id="qr-file" type="file" accept="image/*" capture="environment" hidden><p id="qr-msg" class="small muted" style="margin:10px 0 0">拍下儲位標籤上的 QR 就會跳到該儲位。</p></div>`}
-  if(!kind){if(el.dataset.k){qrStop();el.hidden=true;el.innerHTML='';el.dataset.k=''}return}
+  if(!kind){if(el.dataset.k){qrStop();el.hidden=true;el.innerHTML='';el.dataset.k='';el.style.background=''}return}
+  el.style.background=(kind==='login'||kind==='blocked')?'var(--bg)':'';
   el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;if(kind==='asm')asmLive();
   const f=el.querySelector('#pin-in,#bk-to');if(f)setTimeout(()=>f.focus(),50);
 }
@@ -2394,6 +2435,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&(t.id==='vis-cam'|
 /* ================= 返回鍵：先關視窗／回上一層，最後才離開 ================= */
 function backStep(){
   const c=(k,a)=>{if(S[k]){A[a]();return true}return false};
+  if(c('exit','exitCancel'))return true;
   if(c('pin','pinCancel')||c('asm','asmClose')||c('vis','visClose')||c('qrs','qrScanClose')||c('qr','qrClose')||c('rep','repClose')||c('bulk','bulkCancel'))return true;
   if(c('guide','closeGuide')||c('pic','closePhoto')||c('map','closeMap')||c('reply','closeReply')||c('chk','closeCheck')||c('scan','closeScan'))return true;
   if(S.sheet){A.closeSheet();return true}
@@ -2410,15 +2452,24 @@ try{
   /* 手機瀏覽器會略過「沒有操作過頁面就加入」的歷史紀錄，所以等第一次點擊後才加入緩衝紀錄 */
   const coarse=window.matchMedia&&matchMedia('(pointer:coarse)').matches;
   if(location.protocol.startsWith('http')&&(window.top===window||coarse)&&history.pushState){
-    let armed=0,pushed=false;
+    let pushed=false;
     const push=()=>{try{history.pushState({whs:1},'');pushed=true}catch{}};
     const first=()=>{if(pushed)return;try{history.replaceState({whs:0},'')}catch{}push()};
     ['pointerdown','touchstart','click','keydown'].forEach(t=>addEventListener(t,first,{capture:true,once:true,passive:true}));
     addEventListener('popstate',()=>{
       if(!pushed)return;
-      if(armed){armed=0;pushed=false;history.back();return}
       if(backStep()){push();return}
-      toast('再按一次返回就會離開','');armed=1;setTimeout(()=>{armed=0},2000);push();
+      S.exit=1;render();push();
+    });
+    Object.assign(A,{
+      exitCancel(){S.exit=0;render()},
+      exitGo(){
+        S.exit=0;render();pushed=false;
+        try{const P=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.App;if(P&&P.exitApp){P.exitApp();return}}catch{}
+        history.back();setTimeout(()=>history.back(),200);/* 先退掉緩衝紀錄，再退出本頁 */
+        /* 部分環境（App 外殼、已安裝的網頁版）無法由程式關閉：此時下一次返回就會真的離開 */
+        setTimeout(()=>{if(!document.hidden)toast('請再按一次返回鍵離開','')},700);
+      }
     });
   }
 }catch{}
@@ -2440,7 +2491,16 @@ A.pickSpec=d=>{S.form[d.k]=d.v;render()};
   try{if(!localStorage.getItem('tourSeen'))S.guide={i:0}}catch{}
   render();
   try{db=window.claude?.use?await claude.use('db'):null}catch{db=null}
-  if(!db){const cn=getConn();if(cn){try{db=await makeCloudDb(cn);S.cloud=cn.t}catch(e){S.cloudErr=(e&&(e.code||e.message))||'unknown'}}}
+  if(!db){const cn=getConn();if(cn){try{db=await makeCloudDb(cn);S.cloud=cn.t}catch(e){
+    if(e&&e.code==='auth/login-required'){S.cloud=cn.t;S.needLogin=true;render();return}
+    S.cloudErr=(e&&(e.code||e.message))||'unknown'}}}
+  if(db&&db.cloud){
+    let ms=null;try{ms=await db.doc('members/'+db.uid).get()}catch(e){S.blocked={why:'net',email:db.email,uid:db.uid};render();return}
+    const m=ms&&ms.exists?ms.data():null;
+    if(!m||m.active!==true){S.blocked={why:m?'off':'none',email:db.email,uid:db.uid};render();return}
+    S.me={uid:db.uid,email:db.email,name:String(m.name||db.email||'員工'),role:['admin','warehouse','viewer'].includes(m.role)?m.role:'viewer'};
+    S.form.who=S.me.name;const wi=$('#who');if(wi)wi.readOnly=true;
+  }
   if(!db){db=makeLocalDb();S.local=true;await db.ready}
   if(hasGemini()){S.canAsk=S.canScan=true;S.scanAccept='image/*'}
   (async()=>{try{const sm=window.claude?.use?await claude.use('sample'):null;const lim=sm&&await sm.limits();if(sm){S.claudeAI=true;S.canAsk=true;render()}if(lim&&lim.images){S.canScan=true;S.scanAccept=hasGemini()?'image/*':(lim.images.mediaTypes||[]).join(',');render()}}catch{}})();
@@ -2457,6 +2517,7 @@ A.pickSpec=d=>{S.form[d.k]=d.v;render()};
   watch(db.collection('moves').orderBy('at','desc').limit(200),'moves',(a,b)=>b.at-a.at);
   watch(db.collection('plans'),'plans',(a,b)=>(a.name||'').localeCompare(b.name||''));
   watch(db.collection('trash'),'trash',(a,b)=>b.at-a.at);
+  if(S.me&&S.me.role==='admin')watch(db.collection('members'),'members',(a,b)=>(a.name||'').localeCompare(b.name||''));
   db.doc('meta/state').onSnapshot(s=>{S.meta=s.exists?s.data():{opened:false};S.loaded.meta=1;render()},()=>{});
 })();
 </script>
