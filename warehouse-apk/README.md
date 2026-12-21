@@ -17,7 +17,11 @@
 先在此資料夾執行一次 npm install，再用 Android Studio 開啟 android 資料夾，Build → Build APK(s)。
 
 ## 安裝
-傳到手機安裝，需允許安裝未知來源的應用程式。這是測試簽名的版本，自己使用即可，不能上架 Google Play。
+傳到手機安裝，需允許安裝未知來源的應用程式。自己使用即可，不能上架 Google Play。
+
+## 簽章規則（重要）
+GitHub Actions 打包的 APK 一律用同一把固定鑰匙簽，這樣新版才能直接覆蓋安裝、保留資料。鑰匙放在 GitHub Secrets，沒設好就不打包。設定步驟和規則見 repo 根目錄的 SIGNING.md。
+電腦上用 build.bat / build.sh 打包的版本沒有固定鑰匙，只能測試用。
 
 ## 更新程式
 把新的 index.html 覆蓋 www/index.html，再重新建置（會自動同步）。
