@@ -11,11 +11,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Locate project (folder containing package.json)
+      - name: Locate project (folder containing capacitor.config.json)
         id: p
         run: |
-          F=$(find . -maxdepth 3 -name package.json -not -path '*/node_modules/*' | head -1)
-          if [ -z "$F" ]; then echo "package.json not found"; ls -R | head -50; exit 1; fi
+          F=$(find . -maxdepth 3 -name capacitor.config.json -not -path '*/node_modules/*' -not -path '*/android/*' | head -1)
+          if [ -z "$F" ]; then echo "capacitor.config.json not found"; ls -R | head -50; exit 1; fi
           D=$(dirname "$F")
           echo "dir=$D" >> "$GITHUB_OUTPUT"
           echo "Project dir: $D"

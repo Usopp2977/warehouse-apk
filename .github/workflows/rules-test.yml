@@ -1,0 +1,26 @@
+name: Firestore rules test
+on:
+  workflow_dispatch:
+  push:
+    paths: ['firebase/**', 'warehouse-apk/www/index.html']
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        working-directory: firebase
+        run: npm install --legacy-peer-deps
+      - name: Run rules tests on the Firestore emulator
+        working-directory: firebase
+        run: npx firebase emulators:exec --only firestore --project demo-warehouse "node --test --test-concurrency=1 tests/rules.test.mjs"

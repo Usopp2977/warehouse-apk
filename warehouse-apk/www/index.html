@@ -327,7 +327,7 @@ async function exportAll(){
   S.dataBusy='整理資料中…';render();
   try{
     const out={app:'warehouse',v:1,at:Date.now(),data:{}};
-    for(const c of DCOLS){const sn=await db.collection(c).get();out.data[c]=sn.docs.map(d=>({id:d.id,d:d.data()}))}
+    for(const c of DCOLS){const sn=await db.collection(c).get();out.data[c]=sn.docs.map(d=>({id:d.id,d:d.data()})).filter(x=>c!=='stock'||(+x.d.qty||0)>0)}
     const m=await db.doc('meta/state').get();out.meta=m.exists?m.data():null;
     S.dataBusy='';saveFile('倉管資料備份-'+fstamp()+'.json',JSON.stringify(out),'application/json');
   }catch(e){S.dataBusy='';S.dataMsg={t:'bad',m:'匯出失敗，請再試一次。'};render()}
@@ -412,8 +412,11 @@ async function makeCloudDb(conn){
   try{await fs.enablePersistence({synchronizeTabs:true})}catch{}
   const root=fs.collection('teams').doc(conn.t);
   const clean=d=>JSON.parse(JSON.stringify(d));
-  const doc=p=>{const i=p.indexOf('/'),r=root.collection(p.slice(0,i)).doc(p.slice(i+1));return {id:r.id,set:d=>r.set(clean(d)),update:d=>r.update(clean(d)),delete:()=>r.delete(),get:()=>r.get(),onSnapshot:(f,e)=>r.onSnapshot(f,e)}};
-  return {doc,collection:n=>root.collection(n),ready:Promise.resolve(),cloud:true,uid:cur.uid,email:cur.email||''};
+  /* 沒網路時，一般寫入先存進手機快取、連上後自動上傳；不要讓畫面一直等伺服器回應 */
+  const fire=p=>{if(navigator.onLine)return p;p.catch(e=>toast('同步失敗：'+(e.code||e.message),'bad'));return Promise.resolve()};
+  const doc=p=>{const i=p.indexOf('/'),r=root.collection(p.slice(0,i)).doc(p.slice(i+1));return {id:r.id,set:d=>fire(r.set(clean(d))),update:d=>fire(r.update(clean(d))),delete:()=>fire(r.delete()),get:()=>r.get(),onSnapshot:(f,e)=>r.onSnapshot(f,e)}};
+  const collection=n=>{const c=root.collection(n),add=c.add.bind(c);c.add=d=>fire(add(clean(d)));return c};
+  return {doc,collection,fs,root,ready:Promise.resolve(),cloud:true,uid:cur.uid,email:cur.email||''};
 }
 /* 員工登入（Email／密碼）。不使用匿名登入。 */
 const AUTH_ERR=c=>/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'Email 或密碼不對。':/too-many-requests/.test(c)?'嘗試次數太多，請稍後再試。':/network/.test(c)?'連不上網路。':/operation-not-allowed|admin-restricted/.test(c)?'Firebase 還沒啟用 Email／密碼登入（Authentication → Sign-in method）。':/user-disabled/.test(c)?'這個帳號已被停用。':'登入失敗：'+c;
@@ -1237,7 +1240,7 @@ V.review=()=>{
   }).join('');
   return bar+`<section class="card"><div class="title">盤點明細（依儲位排序）</div><div class="list">${rows}</div></section>`;
 };
-V.master=()=>V.master0()+(S.seg==='plan'?'':syncCard()+dataCard()+aiCard());
+V.master=()=>V.master0()+(S.seg==='plan'?'':pqCard()+syncCard()+dataCard()+aiCard());
 function resetCard(){return `<section class="card"><div class="title">重新盤點</div><p class="small muted" style="margin-bottom:10px">清除目前庫存並把盤點記錄退回待確認，可重新檢查後再核准。</p><button class="btn danger ${S.confirm==='reset'?'armed':''}" data-act="reset">${S.confirm==='reset'?'確定清除庫存':'重設期初庫存'}</button></section>`}
 
 V.master0=()=>{
@@ -1285,7 +1288,7 @@ function render(){
   try{a=act.selectionStart;b=act.selectionEnd}catch{}
   const v=$('#view');
   if(S.offline){v.innerHTML=`<div class="card empty"><b>無法連線到共用資料</b>請登入後重新開啟此頁面。</div>`}
-  else v.innerHTML=V[S.tab]();
+  else v.innerHTML=pqBanner()+V[S.tab]();
   const pend=S.counts.filter(c=>c.status==='pending').length;
   $('#tabs').innerHTML=TABS.map(t=>`<button class="${S.tab===t[0]?'on':''}" data-act="tab" data-tab="${t[0]}">${t[1]}${t[0]==='count'&&pend&&!S.meta.opened?`<span class="badge">${pend}</span>`:''}</button>`).join('');
   renderSheet();renderScan();renderCheck();renderReply();renderMap();renderGuide();renderPic();renderXo();
@@ -1436,9 +1439,9 @@ const A={
     if(S.busy)return;const R=review();if(R.issues||!R.pend.length)return;
     S.busy=true;S.prog='';render();
     const m=new Map();R.pend.forEach(c=>{const k=c.pn+'|'+c.loc;const o=m.get(k)||{pn:c.pn,loc:c.loc,qty:0,sample:false};o.qty+=c.qty;o.sample=o.sample||!!c.sample;m.set(k,o)});
-    let i=0;
     const ok=await w(async()=>{
-      for(const r of m.values()){await db.doc(stockId(r.pn,r.loc)).set({pn:r.pn,loc:r.loc,qty:r.qty,since:Date.now(),...(r.sample?{sample:true}:{})});S.prog=`${++i}/${m.size}`;render()}
+      const now=Date.now();
+      await stockPost('open',[...m.values()].map(r=>({ops:[{pn:r.pn,loc:r.loc,set:r.qty,x:{since:now,...(r.sample?{sample:true}:{})}}]})),{online:true,label:'建立期初庫存',prog:b=>{S.prog=`${b.done}/${b.total}`;render()}});
       for(const c of R.pend)await db.doc('counts/'+c.id).update({status:'approved'});
       await db.doc('meta/state').set({opened:true,openedAt:Date.now(),by:who()});
     });
@@ -1468,7 +1471,7 @@ const A={
     const it=S.items.find(x=>x.id===d.id);if(!it)return;
     const rows=S.stock.filter(x=>x.pn===it.pn);
     const ok=await w(async()=>{
-      for(const r of rows){await db.doc(stockId(r.pn,r.loc)).delete();await db.collection('moves').add({type:'out',pn:r.pn,loc:r.loc,qty:+r.qty||0,by:who(),at:Date.now(),memo:'料號淘汰移除'})}
+      await stockPost('out',rows.map(r=>({ops:[{pn:r.pn,loc:r.loc,set:0}],moves:[{type:'out',pn:r.pn,loc:r.loc,deltaOp:0,memo:'料號淘汰移除'}]})),{online:true,label:'淘汰 '+it.pn});
       await db.doc('items/'+d.id).delete();await db.doc('photos/'+d.id).delete().catch(()=>{});PH.delete(d.id)});
     if(ok)toast(rows.length?`已移除 ${it.pn}，並清除 ${rows.length} 筆庫存`:`已移除 ${it.pn}`);
   },
@@ -1506,13 +1509,11 @@ const A={
     const v=String(c.val||'').trim();if(!/^\d+$/.test(v))return;
     const n=+v,cur=+st.qty;if(n===cur)return;
     if(S.confirm!=='chkfix'){S.confirm='chkfix';updateChk();return}
-    S.confirm=null;
+    S.confirm=null;let R;
     const ok=await w(async()=>{
-      const ref=db.doc(stockId(c.pn,c.loc));
-      if(n>0)await ref.update({qty:n,verifiedAt:Date.now(),verifiedBy:who()});else await ref.delete();
-      await db.collection('moves').add({type:'adjust',pn:c.pn,loc:c.loc,from:cur,qty:n,by:who(),at:Date.now()});
+      R=await stockPost('adjust',[{ops:[{pn:c.pn,loc:c.loc,set:n,exp:cur,x:{verifiedAt:Date.now(),verifiedBy:who()}}],moves:[{type:'adjust',pn:c.pn,loc:c.loc,fromOp:0,qty:n}]}],{label:`盤點更正 ${c.pn} @ ${c.loc}：${cur} → ${n}`});
     });
-    if(ok){S.chk=null;render();toast(`已更正 ${c.loc}：${fmt(cur)} → ${fmt(n)}`)}
+    if(ok){S.chk=null;render();toast(R==='queued'?'沒有網路，已暫存更正，連上後自動送出':`已更正 ${c.loc}：${fmt(cur)} → ${fmt(n)}`)}
   },
   chkMove(d){const c=S.chk;if(!c)return;S.chk=null;A.openMove({pn:c.pn,loc:c.loc});S.mtype=d.t;$('#sheet').dataset.open='';render()},
   pickLoc(d){S.form.vloc=d.loc;render();scrollTo(0,0)},
@@ -1543,20 +1544,18 @@ const A={
     const noPn=!pn;if(noPn)pn=norm(name);
     if(pn&&!itemBy.has(pn)&&!name){toast('新料號請填品名','bad');focus('s-nm');return}
     const qty=+qs,now=Date.now();
-    const it=itemBy.get(pn),id=sid(pn);
+    const it=itemBy.get(pn),id=sid(pn);let R;
     const ok=await w(async()=>{
       if(!it)await db.doc('items/'+id).set({pn,name,...(noPn?{noPn:true}:{}),type:f.stype||'原物料',owner,note,storedAt:now,ph:!!S.sphoto,...(supplier?{supplier}:{})});
       else{const u={};if(S.sphoto)u.ph=true;if(owner&&!it.owner)u.owner=owner;if(supplier&&!it.supplier)u.supplier=supplier;if(note)u.note=(it.note?it.note+'\n':'')+ymd(now)+' '+note;if(Object.keys(u).length)await db.doc('items/'+id).update(u)}
       if(S.sphoto){await db.doc('photos/'+id).set({d:S.sphoto});PH.delete(id)}
       if(!locBy.has(loc))await db.doc('locations/'+sid(loc)).set({code:loc,zone:(it&&it.type)||f.stype||'原物料'});
-      const cur=S.stock.find(x=>x.pn===pn&&x.loc===loc);
-      await db.doc(stockId(pn,loc)).set({pn,loc,qty:(cur?+cur.qty:0)+qty,since:(cur&&cur.since)||now,verifiedAt:now,verifiedBy:who()});
-      await db.collection('moves').add({type:'in',pn,loc,qty,by:who(),at:now,...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})});
+      R=await stockPost('in',[{ops:[{pn,loc,d:qty,x:{verifiedAt:now,verifiedBy:who()}}],moves:[{type:'in',pn,loc,qty,at:now,...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})}]}],{label:`收存 ${pn} × ${qty} → ${loc}`});
     });
-    if(ok){
+    if(ok){if(R==='queued')toast('沒有網路，已暫存，連上後自動送出');
       S.stored={pn,loc,qty,name:name||(it&&it.name)||'',at:now,owner:owner||(it&&it.owner)||'',supplier:supplier||(it&&it.supplier)||''};
       ['spn','snm','sqty','sloc','snote'].forEach(k=>S.form[k]='');S.sphoto=null;S.sfile=null;
-      render();scrollTo(0,0);toast(`已收存 ${pn} → ${loc}`);
+      render();scrollTo(0,0);if(R!=='queued')toast(`已收存 ${pn} → ${loc}`);
     }
   },
   async aiFind(){
@@ -1616,7 +1615,9 @@ const A={
     S.fbBusy='讀取本機資料…';S.fbMsg=null;render();
     try{
       const L=makeLocalDb();await L.ready;let n=0;
-      for(const c of DCOLS){const sn=await L.collection(c).get();for(const x of sn.docs){await db.doc(c+'/'+x.id).set(x.data());n++;if(n%15===0){S.fbBusy='上傳中 '+n+'…';render()}}}
+      for(const c of DCOLS){const sn=await L.collection(c).get();
+        if(c==='stock'){await importStock(sn.docs.map(x=>x.data()),'上傳本機資料',k=>{n+=k;S.fbBusy='上傳中 '+n+'…';render()});continue}
+        for(const x of sn.docs){await db.doc(c+'/'+x.id).set(x.data());n++;if(n%15===0){S.fbBusy='上傳中 '+n+'…';render()}}}
       const m=await L.doc('meta/state').get();if(m.exists)await db.doc('meta/state').set(m.data());
       S.fbBusy='';S.fbMsg={t:'ok',m:n?`已上傳 ${n} 筆本機資料到雲端（相同編號會被覆蓋）。`:'這支手機的本機沒有資料可以上傳。'};
     }catch{S.fbBusy='';S.fbMsg={t:'bad',m:'上傳失敗，請確認網路後再試。'}}
@@ -1644,12 +1645,17 @@ const A={
       S.dataBusy='';PENDING=null;S.dataPending=null;S.dataMsg=ok?{t:'ok',m:`已匯入 ${n} 筆新料號。`}:{t:'bad',m:`匯入中斷，已匯入 ${n} 筆。`};render();return;
     }
     const rep_=d.mode==='replace';
+    if(rep_&&S.me&&S.me.role!=='admin'){toast('「取代」匯入只有管理員可以執行','bad');return}
     if(rep_&&S.confirm!=='drep'){S.confirm='drep';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
     S.confirm=null;const j=P.j;let total=0,done=0;DCOLS.forEach(c=>total+=(j.data[c]||[]).length);
     S.dataBusy='匯入中…';render();
     const ok=await w(async()=>{
       if(rep_){for(const c of DCOLS){const sn=await db.collection(c).get();for(const x of sn.docs)await db.doc(c+'/'+x.id).delete()}await db.doc('meta/state').delete().catch(()=>{})}
-      for(const c of DCOLS)for(const x of (j.data[c]||[])){if(!x||!x.id||!x.d)continue;await db.doc(c+'/'+x.id).set(x.d);done++;if(done%15===0){S.dataBusy=`匯入中 ${done}/${total}`;render()}}
+      for(const c of DCOLS){
+        const L=(j.data[c]||[]).filter(x=>x&&x.id&&x.d);
+        if(c==='stock'){await importStock(L.map(x=>x.d),'匯入備份',n=>{done+=n;S.dataBusy=`匯入中 ${done}/${total}`;render()});continue}
+        for(const x of L){await db.doc(c+'/'+x.id).set(x.d).catch(e=>{if(!(c==='moves'&&/permission/.test(e&&e.code)))throw e});done++;if(done%15===0){S.dataBusy=`匯入中 ${done}/${total}`;render()}}
+      }
       if(j.meta)await db.doc('meta/state').set(j.meta);
     });
     PH.clear();S.dataBusy='';PENDING=null;S.dataPending=null;S.dataMsg=ok?{t:'ok',m:`已匯入 ${done} 筆資料（${rep_?'取代':'合併'}）。`}:{t:'bad',m:`匯入中斷，已寫入 ${done} 筆。可以再匯入一次。`};render();
@@ -1816,16 +1822,171 @@ const A={
     const qty=+qs;const cur=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)?.qty||0);
     if(t!=='in'&&qty>cur)return bad(`${loc} 只有 ${fmt(cur)} PCS，不能${t==='out'?'出庫':'移出'} ${fmt(qty)}。`);
     if(t==='transfer'){if(!locBy.has(to))return bad('移入儲位不存在。');if(to===loc)return bad('來源與移入儲位相同。')}
-    const put=async(l,q)=>{const ref=db.doc(stockId(pn,l));const ex=S.stock.find(x=>x.pn===pn&&x.loc===l);q>0?await ref.set({pn,loc:l,qty:q,since:(ex&&ex.since)||Date.now()}):await ref.delete()};
-    const ok=await w(async()=>{
-      if(t==='in')await put(loc,cur+qty);
-      else if(t==='out')await put(loc,cur-qty);
-      else{const dst=+(S.stock.find(s=>s.pn===pn&&s.loc===to)?.qty||0);await put(loc,cur-qty);await put(to,dst+qty)}
-      await db.collection('moves').add({type:t,pn,loc,...(t==='transfer'?{to}:{}),qty,by:who(),at:Date.now(),...(memo?{memo}:{})});
-    });
-    if(ok){S.sheet=false;$('#sheet').dataset.open='';render();toast({in:'已入庫',out:'已出庫',transfer:'已移庫'}[t]+` ${pn} × ${fmt(qty)}`)}
+    const ops=t==='in'?[{pn,loc,d:qty}]:t==='out'?[{pn,loc,d:-qty}]:[{pn,loc,d:-qty},{pn,loc:to,d:qty}];
+    const name={in:'入庫',out:'出庫',transfer:'移庫'}[t];let R;
+    const ok=await w(async()=>{R=await stockPost(t,[{ops,moves:[{type:t,pn,loc,...(t==='transfer'?{to}:{}),qty,...(memo?{memo}:{})}]}],{label:`${name} ${pn} × ${qty} @ ${loc}${t==='transfer'?' → '+to:''}`})});
+    if(ok){S.sheet=false;$('#sheet').dataset.open='';render();toast(R==='queued'?`沒有網路，${name}已暫存，連上後自動送出`:'已'+name+` ${pn} × ${fmt(qty)}`)}
   }
 };
+
+/* @@TXCORE-BEGIN ---------- Phase 3 庫存交易核心 ----------
+   每一次庫存變動 = 一個 Firestore 交易，一次寫入：庫存、帳本（只增不改）、異動紀錄、請求編號（防重複送出）。
+   交易會讀到最新數量再計算，兩支手機同時出庫時，後送出的那支會自動重算，不會互相蓋掉或扣成負數。 */
+const TX_MAX=6;/* 一筆交易最多改幾個「料號×儲位」；Firestore 規則每次最多查 20 份文件，6 個留足空間 */
+const STOCK_KEYS=['pn','loc','qty','since','verifiedAt','verifiedBy','sample','lastLedger','lastReq'];
+function txErr(code,msg,extra){const e=new Error(msg);e.code='wh/'+code;if(extra)Object.assign(e,extra);return e}
+async function txCore(T,job,ctx){
+  /* T: {has(path),get(path),set(path,data)}；ctx: {uid,name,now,ts,idOf} */
+  if(await T.has('requests/'+job.rid))return 'dup';
+  const plan=[],byKey=new Map(),opKey=[];
+  job.ops.forEach(o=>{
+    const k=ctx.idOf(o.pn,o.loc);opKey.push(k);const p=byKey.get(k);
+    if(!p){const q={...o,k,d:o.d||0,x:{...(o.x||{})}};byKey.set(k,q);plan.push(q);return}
+    if(o.set!=null||p.set!=null||o.exp!=null||p.exp!=null)throw txErr('dup-key','同一筆作業重複指定 '+o.pn+' @ '+o.loc);
+    p.d+=o.d||0;Object.assign(p.x,o.x||{});
+  });
+  const snaps=[];for(const p of plan)snaps.push(await T.get('stock/'+p.k));
+  const res=new Map();
+  plan.forEach((p,i)=>{
+    const s=snaps[i],old=s.exists?s.data():null,before=old?(+old.qty||0):0;
+    if(p.exp!=null&&before!==p.exp)throw txErr('conflict',`${p.loc} 的 ${p.pn} 剛被別人改成 ${before}（你看到的是 ${p.exp}），請重新確認後再送。`,{pn:p.pn,loc:p.loc,now:before});
+    const after=p.set!=null?p.set:before+p.d;
+    if(!Number.isInteger(after))throw txErr('bad','數量必須是整數。');
+    if(after<0)throw txErr('neg',`${p.loc} 的 ${p.pn} 只剩 ${before}，不夠扣 ${before-after}。`,{pn:p.pn,loc:p.loc,now:before});
+    res.set(p.k,{p,old,before,after,i});
+  });
+  for(const r of res.values()){
+    const {p,old,before,after,i}=r,lid=job.rid+'_'+i,base={};
+    if(old)for(const k of STOCK_KEYS)if(old[k]!==undefined)base[k]=old[k];
+    for(const k of Object.keys(p.x))if(STOCK_KEYS.includes(k)&&p.x[k]!==undefined)base[k]=p.x[k];
+    T.set('stock/'+p.k,{...base,pn:p.pn,loc:p.loc,qty:after,since:p.x.since||(before>0&&old&&old.since)||ctx.now,lastLedger:lid,lastReq:job.rid});
+    T.set('stockLedger/'+lid,{rid:job.rid,sid:p.k,pn:p.pn,loc:p.loc,before,after,delta:after-before,type:job.type,memo:job.memo||'',by:ctx.uid,name:ctx.name,at:ctx.now,ts:ctx.ts});
+  }
+  (job.moves||[]).forEach((m,j)=>{
+    const mm={...m};
+    if(mm.fromOp!=null){const r=res.get(opKey[mm.fromOp]);mm.from=r?r.before:0}
+    if(mm.deltaOp!=null){const r=res.get(opKey[mm.deltaOp]);mm.qty=r?Math.abs(r.after-r.before):0}
+    delete mm.fromOp;delete mm.deltaOp;
+    T.set('moves/'+job.rid+'_m'+j,{...mm,by:mm.by||ctx.name,at:mm.at||ctx.now,rid:job.rid});
+  });
+  T.set('requests/'+job.rid,{by:ctx.uid,ts:ctx.ts,n:plan.length,type:job.type});
+  return 'ok';
+}
+async function txCloud(fs,root,uid,name,job,FV,idOf){
+  const strip=d=>{const o={};for(const k in d)if(d[k]!==undefined)o[k]=d[k];return o};
+  const ref=p=>{const i=p.indexOf('/');return root.collection(p.slice(0,i)).doc(p.slice(i+1))};
+  /* 兩支手機搶同一筆庫存時，後到的那支會被規則擋下（帳本的「改前數量」已經對不上），
+     這時重新讀最新數量再算一次；真的沒有權限的話，重試幾次後一樣失敗。 */
+  for(let n=1;;n++){
+    try{
+      return await fs.runTransaction(async tx=>txCore({
+        has:async p=>(await tx.get(ref(p))).exists,
+        get:p=>tx.get(ref(p)),
+        set:(p,d)=>{tx.set(ref(p),strip(d))}
+      },job,{uid,name,now:Date.now(),ts:FV.serverTimestamp(),idOf}));
+    }catch(e){
+      const c=String(e&&e.code||'');
+      if(n>=8||!/permission-denied|aborted|failed-precondition/.test(c)||/^wh\//.test(c))throw e;
+      await new Promise(r=>setTimeout(r,(60+Math.random()*240)*Math.min(n,4)));
+    }
+  }
+}
+function newRid(){const a=new Uint8Array(8);crypto.getRandomValues(a);return Date.now().toString(36)+'-'+[...a].map(x=>(x%36).toString(36)).join('')}
+/* units：[{ops:[{pn,loc,d|set,exp?,x?}],moves:[...]}]，同一個 unit 一定在同一筆交易；太多就切成多批 */
+function packJobs(type,units,o){
+  const base=newRid(),jobs=[];let cur=null;
+  for(const u of units){
+    if(!u.ops.length&&!(u.moves||[]).length)continue;
+    if(u.ops.length>TX_MAX)throw txErr('big','一次改動太多項目。');
+    if(!cur||cur.ops.length+u.ops.length>TX_MAX){cur={rid:base+'-'+jobs.length,type,memo:o.memo||'',ops:[],moves:[]};jobs.push(cur)}
+    const off=cur.ops.length;cur.ops.push(...u.ops);
+    cur.moves.push(...(u.moves||[]).map(m=>{const c={...m};if(c.fromOp!=null)c.fromOp+=off;if(c.deltaOp!=null)c.deltaOp+=off;return c}));
+  }
+  return {id:base,type,label:o.label||'',jobs,total:jobs.length,done:0,at:Date.now()};
+}
+/* @@TXCORE-END */
+const stockKey=(pn,loc)=>sid(pn)+'__'+sid(loc);
+/* 匯入／上傳的庫存也走交易＋帳本（規則不允許直接改庫存數量） */
+async function importStock(list,label,step){
+  const L=list.filter(d=>d&&d.pn&&d.loc&&Number.isInteger(+d.qty)&&+d.qty>=0);
+  let last=0;
+  await stockPost('import',L.map(d=>({ops:[{pn:d.pn,loc:d.loc,set:+d.qty,x:{since:d.since,verifiedAt:d.verifiedAt,verifiedBy:d.verifiedBy,sample:d.sample}}]})),{online:true,label,prog:b=>{const n=Math.min(L.length,b.done*TX_MAX);if(step)step(n-last);last=n}});
+  if(step&&L.length>last)step(L.length-last);
+}
+async function txLocal(job){
+  const W=[];
+  const r=await txCore({has:async p=>(await db.doc(p).get()).exists,get:p=>db.doc(p).get(),set:(p,d)=>W.push([p,d])},job,{uid:'local',name:who(),now:Date.now(),ts:Date.now(),idOf:stockKey});
+  for(const [p,d] of W)if(!/^(stockLedger|requests)\//.test(p))await db.doc(p).set(d);/* 本機模式不留帳本，避免手機空間越用越多 */
+  return r;
+}
+const isNetErr=e=>/unavailable|deadline|network|offline|timeout/i.test(String(e&&(e.code||'')+' '+(e.message||'')));
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(txErr('timeout','網路逾時')),ms))]);
+async function runBatch(b,prog){
+  while(b.jobs.length){
+    await withTimeout(db.cloud?txCloud(db.fs,db.root,db.uid,who(),b.jobs[0],firebase.firestore.FieldValue,stockKey):txLocal(b.jobs[0]),25000);
+    b.jobs.shift();b.done++;if(prog)prog(b);
+  }
+}
+/* 送出庫存異動。回傳 'ok' 或 'queued'（離線暫存）；失敗會丟出錯誤，由 w() 顯示。
+   o.online=true：這個動作一定要連網（期初、匯入、改料號等），不放進離線佇列。 */
+async function stockPost(type,units,o={}){
+  if(S.me&&S.me.role==='viewer')throw txErr('viewer','唯讀帳號不能修改資料');
+  const b=packJobs(type,units,o);if(!b.jobs.length)return 'ok';
+  const canQ=!!db.cloud&&!o.online;
+  if(db.cloud&&!navigator.onLine){if(!canQ)throw txErr('offline','這個動作需要網路，請連上網路再試。');pqAdd(b);return 'queued'}
+  try{await runBatch(b,o.prog);return 'ok'}
+  catch(e){
+    if(db.cloud&&isNetErr(e)){
+      if(!canQ)throw txErr('offline','網路中斷'+(b.done?`，已完成 ${b.done}/${b.total} 批`:'')+'，請連上網路後再做一次。');
+      pqAdd(b);return 'queued';
+    }
+    if(/permission/i.test(String(e&&e.code)))e.message='雲端拒絕寫入：Firebase 規則可能還不是 Phase 3 版本，或你的帳號沒有寫入權限。';
+    if(b.done&&b.jobs.length)e.message+=`（前 ${b.done}/${b.total} 批已完成，其餘沒有送出）`;
+    throw e;
+  }
+}
+/* ---- 離線待送佇列：存在這支手機，連上網路後依序送出；同一個請求編號不會重複入帳 ---- */
+const PQK=()=>'whs_pq_'+(S.cloud||'local');
+function pqInit(){try{S.pq=JSON.parse(localStorage.getItem(PQK())||'[]')}catch{S.pq=[]}}
+function pqPersist(){try{localStorage.setItem(PQK(),JSON.stringify(S.pq||[]))}catch{}}
+function pqAdd(b){S.pq=S.pq||[];S.pq.push({...b,uid:db.uid||''});pqPersist();render()}
+let pqBusy=false;
+async function pqFlush(){
+  if(pqBusy||!db||!db.cloud||!S.me||!navigator.onLine)return;
+  const mine=(S.pq||[]).filter(b=>!b.err&&b.uid===db.uid&&b.jobs.length);if(!mine.length)return;
+  pqBusy=true;let sent=0;
+  try{
+    for(const b of mine){
+      try{await runBatch(b,()=>pqPersist());sent++}
+      catch(e){if(isNetErr(e))break;b.err=(e&&e.message)||String(e&&e.code)}
+      pqPersist();
+    }
+  }finally{S.pq=(S.pq||[]).filter(b=>b.jobs.length);pqPersist();pqBusy=false;render()}
+  if(sent)toast(`已送出 ${sent} 筆離線暫存的異動`);
+}
+function pqBanner(){
+  const q=S.pq||[];if(!q.length)return '';const bad=q.filter(b=>b.err).length;
+  return `<div class="banner ${bad?'bad':''}" style="margin-bottom:10px"><span class="grow">${bad?`有 ${bad} 筆離線暫存的異動送不出去，請查看。`:`有 ${q.length} 筆庫存異動等待上傳${navigator.onLine?'，正在送出…':'（目前沒有網路，連上後會自動送出）'}`}</span><button class="btn sm" data-act="pqOpen">查看</button></div>`;
+}
+function pqCard(){
+  const q=S.pq||[];if(!q.length)return '';
+  return `<section class="card" id="pq-card"><div class="title">等待上傳的庫存異動（${q.length}）</div>
+    <p class="small muted" style="margin-bottom:8px">沒有網路時做的入庫、出庫、移庫會先存在這支手機，連上網路後依序送出。每筆都有編號，重送也不會重複入帳。</p>
+    ${q.map(b=>`<div class="row" style="gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line,#ddd)">
+      <div class="grow"><b>${esc(b.label||b.type)}</b><div class="small muted">${when(b.at)}${b.total>1?`・已完成 ${b.done}/${b.total} 批`:''}${b.uid!==(db&&db.uid)?'・其他帳號暫存的，需由該帳號登入送出':''}</div>${b.err?`<div class="small st-bad">送不出去：${esc(b.err)}</div>`:''}</div>
+      ${b.err?`<button class="btn sm" data-act="pqRetry" data-id="${esc(b.id)}">重試</button>`:''}
+      <button class="btn sm danger ${S.confirm==='pq'+b.id?'armed':''}" data-act="pqDrop" data-id="${esc(b.id)}">${S.confirm==='pq'+b.id?'確定放棄':'放棄'}</button></div>`).join('')}
+    <button class="btn" style="margin-top:8px;width:100%" data-act="pqSend">立即重送</button></section>`;
+}
+Object.assign(A,{
+  pqOpen(){S.tab='master';if(S.seg==='plan'||S.seg==='trash')S.seg='items';render();setTimeout(()=>{const e=$('#pq-card');if(e)e.scrollIntoView({block:'start'})},0)},
+  pqSend(){pqFlush()},
+  pqRetry(d){const b=(S.pq||[]).find(x=>x.id===d.id);if(b){delete b.err;pqPersist();pqFlush()}},
+  pqDrop(d){if(S.confirm!=='pq'+d.id){S.confirm='pq'+d.id;render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}S.confirm=null;S.pq=(S.pq||[]).filter(x=>x.id!==d.id);pqPersist();render();toast('已放棄這筆暫存')},
+});
+addEventListener('online',()=>{render();pqFlush()});
+addEventListener('offline',()=>render());
+setInterval(()=>{if((S.pq||[]).length)pqFlush()},30000);
 
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
@@ -2063,7 +2224,12 @@ wrapDel('delPlan',()=>'plandel',async()=>{
 Object.assign(A,{
   async trashRestore(d){
     const t=S.trash.find(x=>x.id===d.id);if(!t)return;
-    if(await w(async()=>{for(const x of t.docs)await db.doc(x.p).set(x.d);await db.doc('trash/'+t.id).delete()}))toast('已還原 '+t.label);
+    if(await w(async()=>{
+      const st=t.docs.filter(x=>/^stock\//.test(x.p));
+      for(const x of t.docs)if(!/^stock\//.test(x.p))await db.doc(x.p).set(x.d);
+      if(st.length)await stockPost('adjust',st.map(x=>({ops:[{pn:x.d.pn,loc:x.d.loc,set:+x.d.qty||0,x:{since:x.d.since,verifiedAt:x.d.verifiedAt,verifiedBy:x.d.verifiedBy}}],moves:[{type:'adjust',pn:x.d.pn,loc:x.d.loc,fromOp:0,qty:+x.d.qty||0,memo:'回收區還原'}]})),{online:true,label:'還原 '+t.label});
+      await db.doc('trash/'+t.id).delete();
+    }))toast('已還原 '+t.label);
   },
   async trashDel(d){if(S.confirm!=='t'+d.id){arm('t'+d.id);return}S.confirm=null;await w(()=>db.doc('trash/'+d.id).delete())},
   async trashClear(){if(S.confirm!=='tclr'){arm('tclr');return}S.confirm=null;const ids=S.trash.map(t=>t.id);if(await w(async()=>{for(const id of ids)await db.doc('trash/'+id).delete()}))toast('已清空回收區')},
@@ -2089,12 +2255,11 @@ function purgeTrash(){if(S.purged||!S.loaded.trash)return;S.purged=1;S.trash.fil
       if(!tgt)await db.doc('items/'+nid).set({...noId(i),pn:np,noPn:false});
       else if(ph&&!tgt.ph)await db.doc('items/'+nid).update({ph:true});
       if(ph&&(!tgt||!tgt.ph))await db.doc('photos/'+nid).set(ph);
-      for(const r of rows){
+      await stockPost('rename',rows.map(r=>{
         const ex=S.stock.find(x=>x.pn===np&&x.loc===r.loc);
         const since=Math.min(+r.since||Date.now(),ex?(+ex.since||Date.now()):Infinity);
-        await db.doc(stockId(np,r.loc)).set({pn:np,loc:r.loc,qty:(+r.qty||0)+(ex?+ex.qty||0:0),since});
-        await db.doc(stockId(r.pn,r.loc)).delete();
-      }
+        return {ops:[{pn:r.pn,loc:r.loc,set:0,exp:+r.qty||0},{pn:np,loc:r.loc,d:+r.qty||0,x:{since}}]};
+      }),{online:true,label:'改料號 '+i.pn+' → '+np});
       for(const c of S.counts.filter(c=>c.pn===i.pn&&c.status==='pending'))await db.doc('counts/'+c.id).update({pn:np});
       await db.doc('items/'+oid).delete();await db.doc('photos/'+oid).delete().catch(()=>{});PH.delete(oid);
       await db.collection('moves').add({type:'adjust',pn:np,loc:rows[0]?rows[0].loc:'—',from:0,qty:0,by:who(),at:Date.now(),memo:'改料號：'+(i.noPn?i.name:i.pn)+' → '+np});
@@ -2137,13 +2302,8 @@ Object.assign(A,{
     if(!S.locs.some(l=>l.code===to))return bad('目的儲位不存在，請從清單選。');
     if(to===from)return bad('目的儲位和來源相同。');
     if(!rows.length)return bad('這個儲位沒有庫存。');
-    const ok=await w(async()=>{for(const r of rows){
-      const ex=S.stock.find(x=>x.pn===r.pn&&x.loc===to);
-      await db.doc(stockId(r.pn,to)).set({pn:r.pn,loc:to,qty:(+r.qty||0)+(ex?+ex.qty||0:0),since:(ex&&ex.since)||r.since||Date.now()});
-      await db.doc(stockId(r.pn,from)).delete();
-      await db.collection('moves').add({type:'transfer',pn:r.pn,loc:from,to,qty:+r.qty||0,by:who(),at:Date.now(),memo:'整個儲位搬移'});
-    }});
-    if(ok){S.bulk=null;S.form.vloc=to;render();toast(`已把 ${from} 的 ${rows.length} 項搬到 ${to}`)}
+    let R;const ok=await w(async()=>{R=await stockPost('transfer',rows.map(r=>({ops:[{pn:r.pn,loc:from,set:0,exp:+r.qty||0},{pn:r.pn,loc:to,d:+r.qty||0}],moves:[{type:'transfer',pn:r.pn,loc:from,to,qty:+r.qty||0,memo:'整個儲位搬移'}]})),{label:`整個儲位搬移 ${from} → ${to}（${rows.length} 項）`})});
+    if(ok){S.bulk=null;S.form.vloc=to;render();toast(R==='queued'?'沒有網路，搬移已暫存，連上後自動送出':`已把 ${from} 的 ${rows.length} 項搬到 ${to}`)}
   },
 });
 
@@ -2363,19 +2523,16 @@ Object.assign(A,{
     const per=new Map();rows.forEach(r=>per.set(r.pn,(per.get(r.pn)||0)+r.per));
     const bom=[...per].map(([p,q])=>({pn:p,qty:q})),memoIn='組裝：'+bom.map(b=>`${b.pn}×${b.qty*N}`).join('、'),by=who(),now=Date.now();
     const ex=S.items.find(x=>x.pn===pn);
-    const ok=await w(async()=>{
-      for(const [k,q] of need){
-        const [p,l]=k.split('\u0001'),cur=S.stock.find(s=>s.pn===p&&s.loc===l),left=(+cur.qty||0)-q;
-        if(left>0)await db.doc(stockId(p,l)).set({pn:p,loc:l,qty:left,since:cur.since||now});else await db.doc(stockId(p,l)).delete();
-        await db.collection('moves').add({type:'out',pn:p,loc:l,qty:q,by,at:now,memo:'組裝 → '+pn+' ×'+N});
-      }
+    let R;const ok=await w(async()=>{
       if(!ex)await db.doc('items/'+sid(pn)).set({pn,name,type:a.type,...(noPn?{noPn:true}:{}),defLoc:loc,storedAt:now,...(a.save?{bom}:{})});
       else if(a.save)await db.doc('items/'+ex.id).update({bom});
-      const o=S.stock.find(s=>s.pn===pn&&s.loc===loc);
-      await db.doc(stockId(pn,loc)).set({pn,loc,qty:(+(o&&o.qty)||0)+N,since:(o&&o.since)||now});
-      await db.collection('moves').add({type:'in',pn,loc,qty:N,by,at:now+1,memo:memoIn});
+      const units=[...need].map(([k,q])=>{const [p,l]=k.split('\u0001');return {ops:[{pn:p,loc:l,d:-q}],moves:[{type:'out',pn:p,loc:l,qty:q,by,at:now,memo:'組裝 → '+pn+' ×'+N}]}});
+      /* 零件少的時候，扣料和產出在同一筆交易：要嘛全部成功、要嘛全部不動 */
+      const outU={ops:[{pn,loc,d:N}],moves:[{type:'in',pn,loc,qty:N,by,at:now+1,memo:memoIn}]};
+      if(units.length<TX_MAX){const u0={ops:[],moves:[]};for(const u of units){u0.ops.push(...u.ops);u0.moves.push(...u.moves)}u0.ops.push(...outU.ops);u0.moves.push(...outU.moves);R=await stockPost('assemble',[u0],{label:`組裝 ${pn} × ${N}`})}
+      else R=await stockPost('assemble',[...units,outU],{label:`組裝 ${pn} × ${N}`});
     });
-    if(ok){S.asm=null;S.form.q=pn;S.tab='find';render();toast(`已組裝 ${pn} × ${fmt(N)}，零件已扣庫存`)}
+    if(ok){S.asm=null;S.form.q=pn;S.tab='find';render();toast(R==='queued'?'沒有網路，組裝已暫存，連上後自動送出':`已組裝 ${pn} × ${fmt(N)}，零件已扣庫存`)}
   },
 });
 document.addEventListener('input',e=>{
@@ -2502,23 +2659,25 @@ A.pickSpec=d=>{S.form[d.k]=d.v;render()};
     S.form.who=S.me.name;const wi=$('#who');if(wi)wi.readOnly=true;
   }
   if(!db){db=makeLocalDb();S.local=true;await db.ready}
+  pqInit();
   if(hasGemini()){S.canAsk=S.canScan=true;S.scanAccept='image/*'}
   (async()=>{try{const sm=window.claude?.use?await claude.use('sample'):null;const lim=sm&&await sm.limits();if(sm){S.claudeAI=true;S.canAsk=true;render()}if(lim&&lim.images){S.canScan=true;S.scanAccept=hasGemini()?'image/*':(lim.images.mediaTypes||[]).join(',');render()}}catch{}})();
   const timer=setTimeout(()=>{S.slow=true;render()},10000);
-  const watch=(q,key,sort)=>q.onSnapshot(s=>{
-    S[key]=s.docs.map(d=>({id:d.id,...d.data()})).sort(sort);S.loaded[key]=1;
+  const watch=(q,key,sort,keep)=>q.onSnapshot(s=>{
+    S[key]=s.docs.map(d=>({id:d.id,...d.data()})).filter(keep||(()=>true)).sort(sort);S.loaded[key]=1;
     if(!s.metadata.fromCache)clearTimeout(timer);
     if(!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.editqty))render();
   },e=>{S.err=e.code;S.slow=true;render()});
   watch(db.collection('items'),'items',(a,b)=>a.pn.localeCompare(b.pn));
   watch(db.collection('locations'),'locs',(a,b)=>a.code.localeCompare(b.code));
   watch(db.collection('counts'),'counts',(a,b)=>b.at-a.at);
-  watch(db.collection('stock'),'stock',(a,b)=>a.pn.localeCompare(b.pn));
+  watch(db.collection('stock'),'stock',(a,b)=>a.pn.localeCompare(b.pn),x=>(+x.qty||0)>0);/* 數量 0 的庫存文件保留（帳本要對得起來），畫面上不顯示 */
   watch(db.collection('moves').orderBy('at','desc').limit(200),'moves',(a,b)=>b.at-a.at);
   watch(db.collection('plans'),'plans',(a,b)=>(a.name||'').localeCompare(b.name||''));
   watch(db.collection('trash'),'trash',(a,b)=>b.at-a.at);
   if(S.me&&S.me.role==='admin')watch(db.collection('members'),'members',(a,b)=>(a.name||'').localeCompare(b.name||''));
   db.doc('meta/state').onSnapshot(s=>{S.meta=s.exists?s.data():{opened:false};S.loaded.meta=1;render()},()=>{});
+  setTimeout(pqFlush,1500);
 })();
 </script>
 

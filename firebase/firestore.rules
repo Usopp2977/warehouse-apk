@@ -1,0 +1,145 @@
+rules_version = '2';
+// 倉管盤點 App — Firestore 安全規則（Phase 3：庫存交易＋帳本）
+// 結構：teams/{共用代碼}/{集合}/{文件}
+// 角色：admin（管理員）、warehouse（倉管）、viewer（唯讀），放在 teams/{t}/members/{uid}
+// 庫存（stock）的數量只能透過「同一筆交易同時寫帳本」來改；帳本、請求編號只能新增，不能修改或刪除。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function memPath(team) { return /databases/$(database)/documents/teams/$(team)/members/$(request.auth.uid); }
+    function isMember(team) {
+      return signedIn() && exists(memPath(team)) && get(memPath(team)).data.active == true;
+    }
+    function role(team) { return get(memPath(team)).data.role; }
+    function writer(team) { return isMember(team) && role(team) in ['admin', 'warehouse']; }
+    function admin(team) { return isMember(team) && role(team) == 'admin'; }
+    function teamDoc(team, col, id) { return /databases/$(database)/documents/teams/$(team)/$(col)/$(id); }
+
+    match /teams/{team} {
+      allow read: if isMember(team);
+      allow write: if false;
+
+      // ---------- 成員 ----------
+      match /members/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || admin(team));
+        allow create: if admin(team) && validMember() && uid != request.auth.uid;
+        // 管理員不能把自己降級或停用（避免沒有管理員）
+        allow update: if admin(team) && validMember()
+          && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true));
+        allow delete: if admin(team) && uid != request.auth.uid;
+      }
+      function validMember() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['name', 'role', 'active', 'createdAt', 'createdBy', 'note'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.role in ['admin', 'warehouse', 'viewer']
+          && d.active is bool;
+      }
+
+      // ---------- 一般資料：成員可讀；倉管以上可寫 ----------
+      match /items/{id} {
+        allow read: if isMember(team);
+        allow create, update: if writer(team) && request.resource.data.pn is string;
+        allow delete: if writer(team);   // 改料號需要刪掉舊料號文件
+      }
+      match /photos/{id} {
+        allow read: if isMember(team);
+        allow create, update, delete: if writer(team);
+      }
+      match /locations/{id} {
+        allow read: if isMember(team);
+        allow create, update: if writer(team) && request.resource.data.code is string;
+        allow delete: if admin(team);
+      }
+      match /plans/{id} {
+        allow read: if isMember(team);
+        allow create, update, delete: if writer(team);  // 平面圖編輯會刪除櫃位子圖
+      }
+      match /counts/{id} {
+        allow read: if isMember(team);
+        allow create, update: if writer(team) && request.resource.data.qty is int && request.resource.data.qty >= 0;
+        allow delete: if writer(team);   // 合併重複盤點會刪掉多出的那筆
+      }
+      match /trash/{id} {
+        allow read: if isMember(team);
+        allow create, delete: if writer(team); // 還原後刪除；清空回收區在畫面上限管理員
+        allow update: if false;
+      }
+      match /meta/{id} {
+        allow read: if isMember(team);
+        allow create, update: if writer(team);
+        allow delete: if admin(team);
+      }
+
+      // ---------- 異動紀錄（畫面用的列表）：新增；改與刪限管理員 ----------
+      match /moves/{id} {
+        allow read: if isMember(team);
+        allow create: if writer(team) && validMove();
+        allow update: if admin(team) && validMove();
+        allow delete: if admin(team);
+      }
+      function validMove() {
+        let d = request.resource.data;
+        return d.type in ['in', 'out', 'transfer', 'adjust'] && d.pn is string && d.loc is string
+          && d.qty is number && d.qty >= 0;
+      }
+
+      // ---------- 庫存 ----------
+      match /stock/{sid} {
+        allow read: if isMember(team);
+        // 只更新「核對時間／核對人」不必寫帳本
+        allow update: if writer(team) && verifyOnly();
+        // 數量變動：同一筆交易必須新增對應的帳本
+        allow create, update: if writer(team) && ledgered(team, sid);
+        allow delete: if admin(team);   // 重設期初、清除範例、取代匯入（管理員）
+      }
+      function verifyOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verifiedAt', 'verifiedBy'])
+          && request.resource.data.verifiedBy is string;
+      }
+      function stockShape(d) {
+        return d.keys().hasOnly(['pn', 'loc', 'qty', 'since', 'verifiedAt', 'verifiedBy', 'sample', 'lastLedger', 'lastReq'])
+          && d.pn is string && d.loc is string && d.qty is int && d.qty >= 0
+          && d.lastLedger is string && d.lastReq is string;
+      }
+      function ledgered(team, sid) {
+        let d = request.resource.data;
+        let before = resource == null ? 0 : resource.data.qty;
+        let L = getAfter(teamDoc(team, 'stockLedger', d.lastLedger)).data;
+        return stockShape(d)
+          && (resource == null || (d.lastLedger != resource.data.get('lastLedger', '') && d.pn == resource.data.pn && d.loc == resource.data.loc))
+          && L.sid == sid && L.rid == d.lastReq && L.pn == d.pn && L.loc == d.loc
+          && L.before == before && L.after == d.qty;
+      }
+
+      // ---------- 帳本：只能新增，必須對應同一筆交易裡的庫存變動 ----------
+      match /stockLedger/{lid} {
+        allow read: if isMember(team);
+        allow create: if writer(team) && ledgerOk(team, lid);
+        allow update, delete: if false;
+      }
+      function ledgerOk(team, lid) {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['rid', 'sid', 'pn', 'loc', 'before', 'after', 'delta', 'type', 'memo', 'by', 'name', 'at', 'ts'])
+          && d.rid is string && d.sid is string && d.pn is string && d.loc is string
+          && d.before is int && d.after is int && d.before >= 0 && d.after >= 0 && d.delta == d.after - d.before
+          && d.by == request.auth.uid && d.ts == request.time
+          && lid.matches(d.rid + '_[0-9]+')
+          && existsAfter(teamDoc(team, 'requests', d.rid))
+          && getAfter(teamDoc(team, 'stock', d.sid)).data.lastLedger == lid;
+      }
+
+      // ---------- 請求編號：防止同一筆作業重複送出；只能新增 ----------
+      match /requests/{rid} {
+        allow read: if isMember(team);
+        allow create: if writer(team)
+          && rid.matches('[A-Za-z0-9-]{8,80}')
+          && request.resource.data.keys().hasOnly(['by', 'ts', 'n', 'type'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.ts == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
