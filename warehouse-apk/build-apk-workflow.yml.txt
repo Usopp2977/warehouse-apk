@@ -11,6 +11,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Locate project (folder containing capacitor.config.json)
+        id: p
+        run: |
+          F=$(find . -maxdepth 3 -name capacitor.config.json -not -path '*/node_modules/*' -not -path '*/android/*' | head -1)
+          if [ -z "$F" ]; then echo "capacitor.config.json not found"; ls -R | head -50; exit 1; fi
+          D=$(dirname "$F")
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+          echo "Project dir: $D"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -18,19 +26,52 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Prepare Android SDK (preinstalled on runner)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.2.1
-      - run: npm install
-      - run: npx cap sync android
+      - name: Prepare fixed signing key (from GitHub Secrets)
+        env:
+          KS_B64: ${{ secrets.WAREHOUSE_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.WAREHOUSE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error title=缺少固定簽章鑰匙::請到 repo 的 Settings → Secrets and variables → Actions 新增 WAREHOUSE_KEYSTORE_BASE64 和 WAREHOUSE_KEYSTORE_PASSWORD（步驟見 SIGNING.md）。規則：APK 一律用固定鑰匙簽，所以沒有鑰匙就不打包。"
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/warehouse-release.jks"
+          printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS" || { echo "::error title=鑰匙解碼失敗::WAREHOUSE_KEYSTORE_BASE64 的內容不是完整的 base64，請照 SIGNING.md 重新複製貼上。"; exit 1; }
+          ALIAS="${{ secrets.WAREHOUSE_KEY_ALIAS }}"; ALIAS="${ALIAS:-warehouse}"
+          FP=$(keytool -list -v -keystore "$KS" -storetype PKCS12 -storepass "$KS_PASS" -alias "$ALIAS" 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$FP" ]; then echo "::error title=鑰匙打不開::密碼或別名（預設 warehouse）不對，請檢查 WAREHOUSE_KEYSTORE_PASSWORD。"; exit 1; fi
+          echo "Fixed key SHA-256: $FP"
+          echo "WH_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "WH_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "WH_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "WH_KEY_FP=$FP" >> "$GITHUB_ENV"
+      - name: npm install
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: npm install
+      - name: cap sync
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: npx cap sync android
       - name: Build debug APK
-        working-directory: android
+        working-directory: ${{ steps.p.outputs.dir }}/android
         run: gradle assembleDebug --stacktrace
+      - name: Check the APK is signed with the fixed key
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          GOT=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | sed 's/.*digest: *//' | tr 'A-F' 'a-f')
+          echo "APK signer SHA-256: $GOT"
+          if [ "$GOT" != "$WH_KEY_FP" ]; then echo "::error title=簽章不對::APK 沒有用固定鑰匙簽，停止上傳。"; exit 1; fi
+          echo "### 固定鑰匙簽章 ✔ SHA-256 結尾 ${GOT: -8}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: warehouse-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.p.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

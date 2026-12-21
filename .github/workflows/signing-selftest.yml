@@ -1,0 +1,35 @@
+name: Signing self-test (temporary, uploads nothing)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.2.1 }
+      - name: throwaway key
+        run: |
+          KS="$RUNNER_TEMP/t.jks"
+          keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias warehouse -keyalg RSA -keysize 2048 -validity 100 -dname "CN=selftest" -storepass selftest123
+          FP=$(keytool -list -v -keystore "$KS" -storetype PKCS12 -storepass selftest123 -alias warehouse | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          { echo "WH_KEYSTORE_FILE=$KS"; echo "WH_KEYSTORE_PASSWORD=selftest123"; echo "WH_KEY_ALIAS=warehouse"; echo "WH_KEY_FP=$FP"; } >> "$GITHUB_ENV"
+      - working-directory: warehouse-apk
+        run: npm install && npx cap sync android
+      - working-directory: warehouse-apk/android
+        run: gradle assembleDebug
+      - working-directory: warehouse-apk
+        run: |
+          GOT=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -m1 'certificate SHA-256 digest' | sed 's/.*digest: *//' | tr 'A-F' 'a-f')
+          echo "want $WH_KEY_FP"; echo "got  $GOT"; [ "$GOT" = "$WH_KEY_FP" ]

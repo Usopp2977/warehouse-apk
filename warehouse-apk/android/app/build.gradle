@@ -16,10 +16,28 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // 固定簽章鑰匙：GitHub Actions 會把 Secrets 裡的鑰匙解開，透過環境變數交給這裡。
+    // 每一版都用同一把鑰匙簽，手機才能直接覆蓋安裝、保留資料（規則見 repo 根目錄 SIGNING.md）。
+    def whKeystore = System.getenv("WH_KEYSTORE_FILE")
+    signingConfigs {
+        if (whKeystore) {
+            fixed {
+                storeFile file(whKeystore)
+                storePassword System.getenv("WH_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("WH_KEY_ALIAS") ?: "warehouse"
+                keyPassword System.getenv("WH_KEY_PASSWORD") ?: System.getenv("WH_KEYSTORE_PASSWORD")
+                storeType "PKCS12"
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (whKeystore) { signingConfig signingConfigs.fixed }
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (whKeystore) { signingConfig signingConfigs.fixed }
         }
     }
 }
