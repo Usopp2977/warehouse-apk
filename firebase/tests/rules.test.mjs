@@ -19,7 +19,7 @@ const core = HTML.slice(HTML.indexOf('/* @@TXCORE-BEGIN'), HTML.indexOf('/* @@TX
 const lib = new Function(sidSrc + core + '\nreturn {sid,txCore,txCloud,packJobs,newRid,TX_MAX};')();
 // BOM 拆解出庫的分配程式（App 裡 @@BOM-BEGIN～@@BOM-END 那段）
 const bomSrc = HTML.slice(HTML.indexOf('/* @@BOM-BEGIN'), HTML.indexOf('/* @@BOM-END */'));
-const bom = new Function(bomSrc + '\nreturn {bomNeed,bomAlloc,bomUnits};')();
+const bom = new Function(bomSrc + '\nreturn {bomNeed,bomAlloc,bomUnits,prodPlan};')();
 const stockKey = (pn, loc) => lib.sid(pn) + '__' + lib.sid(loc);
 const FV = firebase.firestore.FieldValue;
 
@@ -265,4 +265,48 @@ test('B05 條碼、BOM、停用欄位：倉管可以寫，唯讀不行（現有�
 test('B06 有一個儲位就夠時，不拆成好幾個儲位扣', () => {
   const r = bom.bomAlloc([{ pn: 'C1', qty: 1 }], 15, [{ pn: 'C1', loc: 'L1', qty: 7, since: 1 }, { pn: 'C1', loc: 'L2', qty: 50, since: 2 }]);
   assert.deepEqual(r.take, [{ pn: 'C1', loc: 'L2', qty: 15 }]);
+});
+
+// ---------- 生產入庫：多層 BOM ----------
+// 成品 FG = 半成品 SF×2 + 零件 P3×1；半成品 SF = 零件 P1×3 + P2×1
+const BOMS = { FG: [{ pn: 'SF', qty: 2 }, { pn: 'P3', qty: 1 }], SF: [{ pn: 'P1', qty: 3 }, { pn: 'P2', qty: 1 }] };
+const bf = pn => BOMS[pn] || [];
+const ST = [{ pn: 'SF', loc: 'L1', qty: 3, since: 1 }, { pn: 'P1', loc: 'L1', qty: 100, since: 1 }, { pn: 'P2', loc: 'L2', qty: 50, since: 1 }, { pn: 'P3', loc: 'L1', qty: 10, since: 1 }];
+test('P01 做成品：預設先扣已做好的半成品，不夠的用零件現做', () => {
+  const r = bom.prodPlan(BOMS.FG, 2, bf, ST, {}); // 需要 SF×4：現有 3 → 扣 3，現做 1（P1×3、P2×1）
+  assert.equal(r.err, ''); assert.deepEqual(r.short, []);
+  assert.deepEqual(r.take, [{ pn: 'SF', loc: 'L1', qty: 3 }, { pn: 'P1', loc: 'L1', qty: 3 }, { pn: 'P2', loc: 'L2', qty: 1 }, { pn: 'P3', loc: 'L1', qty: 2 }]);
+  assert.deepEqual(r.made, [{ pn: 'SF', qty: 1 }]);
+  assert.deepEqual(r.choices, ['SF']);
+});
+test('P02 做成品：選「全部用零件現做」不動半成品；選「只扣已做好的」不夠就列出', () => {
+  let r = bom.prodPlan(BOMS.FG, 2, bf, ST, { SF: 'make' });
+  assert.deepEqual(r.take, [{ pn: 'P1', loc: 'L1', qty: 12 }, { pn: 'P2', loc: 'L2', qty: 4 }, { pn: 'P3', loc: 'L1', qty: 2 }]);
+  r = bom.prodPlan(BOMS.FG, 2, bf, ST, { SF: 'stock' });
+  assert.deepEqual(r.short, [{ pn: 'SF', need: 4, have: 3 }]);
+});
+test('P03 做半成品：照它的 BOM 扣零件；BOM 繞圈 → 報錯不扣', () => {
+  const r = bom.prodPlan(BOMS.SF, 5, bf, ST, {});
+  assert.deepEqual(r.take, [{ pn: 'P1', loc: 'L1', qty: 15 }, { pn: 'P2', loc: 'L2', qty: 5 }]);
+  const loop = { X: [{ pn: 'Y', qty: 1 }], Y: [{ pn: 'X', qty: 1 }] };
+  const e = bom.prodPlan(loop.X, 1, pn => loop[pn] || [], [], { Y: 'make' });
+  assert.match(e.err, /繞圈/); assert.deepEqual(e.take, []);
+});
+test('P04 生產實跑：扣半成品、零件，加成品，在同一筆交易', async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const db = c.firestore();
+    for (const s of ST) await db.doc(`teams/${T}/stock/${stockKey(s.pn, s.loc)}`).set({ ...s });
+  });
+  const r = bom.prodPlan(BOMS.FG, 2, bf, ST, {});
+  const parts = bom.bomUnits(r.take, { memo: '生產 → FG ×2' }, lib.TX_MAX);
+  const u = { ops: [...parts[0].ops, { pn: 'FG', loc: 'L3', d: 2 }], moves: [...parts[0].moves, { type: 'in', pn: 'FG', loc: 'L3', qty: 2 }] };
+  assert.ok(u.ops.length <= lib.TX_MAX);
+  const b = lib.packJobs('produce', [u], {});
+  assert.equal(b.jobs.length, 1);
+  assert.equal(await run('wh1', b.jobs[0]), 'ok');
+  assert.equal(await qty('SF', 'L1'), 0);
+  assert.equal(await qty('P1', 'L1'), 97);
+  assert.equal(await qty('P2', 'L2'), 49);
+  assert.equal(await qty('P3', 'L1'), 8);
+  assert.equal(await qty('FG', 'L3'), 2);
 });
