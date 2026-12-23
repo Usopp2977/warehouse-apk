@@ -17,6 +17,9 @@ const HTML = readFileSync(join(here, '..', '..', 'warehouse-apk', 'www', 'index.
 const sidSrc = HTML.match(/const sid=s=>\{.*\};?\n/)[0];
 const core = HTML.slice(HTML.indexOf('/* @@TXCORE-BEGIN'), HTML.indexOf('/* @@TXCORE-END */'));
 const lib = new Function(sidSrc + core + '\nreturn {sid,txCore,txCloud,packJobs,newRid,TX_MAX};')();
+// BOM 拆解出庫的分配程式（App 裡 @@BOM-BEGIN～@@BOM-END 那段）
+const bomSrc = HTML.slice(HTML.indexOf('/* @@BOM-BEGIN'), HTML.indexOf('/* @@BOM-END */'));
+const bom = new Function(bomSrc + '\nreturn {bomNeed,bomAlloc,bomUnits};')();
 const stockKey = (pn, loc) => lib.sid(pn) + '__' + lib.sid(loc);
 const FV = firebase.firestore.FieldValue;
 
@@ -194,4 +197,72 @@ test('S14 刪除庫存文件只有管理員可以；異動紀錄刪除也只有�
   await assertSucceeds(rootOf('wh1').collection('moves').doc('m1').set({ type: 'in', pn: 'A', loc: 'L', qty: 1, at: 1 }));
   await assertFails(rootOf('wh1').collection('moves').doc('m1').delete());
   await assertSucceeds(rootOf('admin1').collection('moves').doc('m1').delete());
+});
+
+// ---------- v47：BOM 拆解出庫、物料條碼、物料停用 ----------
+const BOM = [{ pn: 'C1', qty: 2 }, { pn: 'C2', qty: 1 }, { pn: 'C1', qty: 1 }]; // C1 重複列會合併：每個成品用 3 個 C1、1 個 C2
+test('B01 BOM 分配：一個儲位夠就只扣那個（放最久的優先）；不夠才分幾個儲位扣；總數不夠就列出、不扣', () => {
+  const stock = [
+    { pn: 'C1', loc: 'L2', qty: 10, since: 200 }, { pn: 'C1', loc: 'L1', qty: 7, since: 100 },
+    { pn: 'C2', loc: 'L1', qty: 2, since: 300 }, { pn: 'C2', loc: 'L3', qty: 3, since: 100 },
+  ];
+  let r = bom.bomAlloc(BOM, 2, stock); // 需要 C1×6、C2×2
+  assert.deepEqual(r.short, []);
+  assert.deepEqual(r.take, [{ pn: 'C1', loc: 'L1', qty: 6 }, { pn: 'C2', loc: 'L3', qty: 2 }]);
+  r = bom.bomAlloc(BOM, 5, stock); // C1×15（沒有單一儲位夠 → 放最久的 L1 7 + L2 8）、C2×5（L3 3 + L1 2）
+  assert.deepEqual(r.short, []);
+  assert.deepEqual(r.take, [{ pn: 'C1', loc: 'L1', qty: 7 }, { pn: 'C1', loc: 'L2', qty: 8 }, { pn: 'C2', loc: 'L3', qty: 3 }, { pn: 'C2', loc: 'L1', qty: 2 }]);
+  r = bom.bomAlloc(BOM, 6, stock); // C1 需要 18 只有 17、C2 需要 6 只有 5：兩個都列出來
+  assert.deepEqual(r.short, [{ pn: 'C1', need: 18, have: 17 }, { pn: 'C2', need: 6, have: 5 }]);
+  assert.deepEqual(r.take, []);
+});
+test('B02 BOM 出庫實跑：所有零件在同一筆交易扣掉，帳本、異動各一筆一筆記下', async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const db = c.firestore();
+    for (const [pn, loc, q] of [['C1', 'L1', 10], ['C2', 'L1', 4]]) await db.doc(`teams/${T}/stock/${stockKey(pn, loc)}`).set({ pn, loc, qty: q, since: 1 });
+  });
+  const stock = [{ pn: 'C1', loc: 'L1', qty: 10 }, { pn: 'C2', loc: 'L1', qty: 4 }];
+  const { take, short } = bom.bomAlloc(BOM, 3, stock);
+  assert.equal(short.length, 0);
+  const units = bom.bomUnits(take, { memo: 'BOM 出庫 FG ×3' }, lib.TX_MAX);
+  assert.equal(units.length, 1);
+  const b = lib.packJobs('bom', units, {});
+  assert.equal(b.jobs.length, 1);
+  const m0 = await count('moves');
+  assert.equal(await run('wh1', b.jobs[0]), 'ok');
+  assert.equal(await qty('C1', 'L1'), 1);
+  assert.equal(await qty('C2', 'L1'), 1);
+  assert.equal(await count('moves') - m0, 2);
+});
+test('B03 BOM 出庫時有一個零件已被別人領走（不夠扣）→ 整筆拒絕，其他零件也不會被扣', async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const db = c.firestore();
+    for (const [pn, loc, q] of [['C1', 'L1', 10], ['C2', 'L1', 1]]) await db.doc(`teams/${T}/stock/${stockKey(pn, loc)}`).set({ pn, loc, qty: q, since: 1 });
+  });
+  // App 畫面上看到 C2 還有 4 個，所以算出來夠；實際上只剩 1 個
+  const { take } = bom.bomAlloc(BOM, 3, [{ pn: 'C1', loc: 'L1', qty: 10 }, { pn: 'C2', loc: 'L1', qty: 4 }]);
+  const b = lib.packJobs('bom', bom.bomUnits(take, { memo: 'x' }, lib.TX_MAX), {});
+  await assert.rejects(run('wh1', b.jobs[0]));
+  assert.equal(await qty('C1', 'L1'), 10);
+  assert.equal(await qty('C2', 'L1'), 1);
+});
+test('B04 零件種類很多（超過一筆交易上限）時，會依零件分批，每批不超過上限', () => {
+  const take = Array.from({ length: 9 }, (_, i) => ({ pn: 'P' + (i % 3), loc: 'L' + i, qty: 1 }));
+  const u = bom.bomUnits(take, { memo: 'x' }, lib.TX_MAX);
+  assert.ok(u.length > 1);
+  assert.ok(u.every(x => x.ops.length <= lib.TX_MAX && x.ops.length === x.moves.length));
+  assert.equal(u.reduce((a, x) => a + x.ops.length, 0), 9);
+  assert.ok(u.every(x => new Set(x.ops.map(o => o.pn)).size === 1)); // 同一個零件的扣帳放在一起
+});
+test('B05 條碼、BOM、停用欄位：倉管可以寫，唯讀不行（現有規則就允許，不用重新發布）', async () => {
+  const it = u => rootOf(u).collection('items').doc('A');
+  await assertSucceeds(it('wh1').update({ barcode: '4710001, ABC-9', bom: [{ pn: 'B', qty: 2 }] }));
+  await assertSucceeds(it('wh1').update({ active: false, offAt: 5, offBy: 'wh1' }));
+  await assertSucceeds(it('admin1').update({ active: true, offAt: 0, offBy: '' }));
+  await assertFails(it('view1').update({ active: false }));
+  await assertFails(it('view1').update({ barcode: 'X' }));
+});
+test('B06 有一個儲位就夠時，不拆成好幾個儲位扣', () => {
+  const r = bom.bomAlloc([{ pn: 'C1', qty: 1 }], 15, [{ pn: 'C1', loc: 'L1', qty: 7, since: 1 }, { pn: 'C1', loc: 'L2', qty: 50, since: 2 }]);
+  assert.deepEqual(r.take, [{ pn: 'C1', loc: 'L2', qty: 15 }]);
 });

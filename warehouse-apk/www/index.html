@@ -71,6 +71,7 @@ main{display:flex;flex-direction:column;gap:14px;padding-top:14px}
 .btn.big{width:100%;min-height:52px;font-size:17px}
 .btn.sm{padding:4px 10px;min-height:32px;font-size:13px}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
+.item.off{opacity:.6}
 .btn.armed{background:var(--bad);color:#fff;border-color:var(--bad)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin:12px 0 4px}
@@ -535,7 +536,7 @@ V.count0=()=>{
     <label for="f-loc">儲位</label>
     <input id="f-loc" type="text" data-k="loc" data-next="f-pn" data-hint="1" list="dl-loc" autocomplete="off" autocapitalize="characters" placeholder="例 RM-A01-1" value="${esc(S.form.loc)}">
     <label for="f-pn">料號</label>
-    <div class="row"><input id="f-pn" type="text" data-k="pn" data-next="f-qty" data-hint="1" list="dl-pn" autocomplete="off" autocapitalize="characters" placeholder="例 BRG-6204" value="${esc(S.form.pn)}">${S.canScan?`<button class="btn" data-act="openScan" data-mode="count">拍照</button>`:''}</div>
+    <div class="row"><input id="f-pn" type="text" data-k="pn" data-next="f-qty" data-hint="1" list="dl-pn" autocomplete="off" autocapitalize="characters" placeholder="例 BRG-6204" value="${esc(S.form.pn)}"><button class="btn" data-act="qrScan" data-mode="cpn">掃條碼</button>${S.canScan?`<button class="btn" data-act="openScan" data-mode="count">拍照</button>`:''}</div>
     <div class="hint" id="hint"></div>
     <label for="f-qty">實際數量</label>
     <div class="row"><input id="f-qty" class="big" type="text" inputmode="numeric" data-k="qty" data-next="submit" autocomplete="off" placeholder="0" value="${esc(S.form.qty)}"><span class="mono muted">PCS</span></div>
@@ -543,7 +544,7 @@ V.count0=()=>{
     <button class="btn primary big" data-act="addCount">記錄這一筆</button>
     <p class="small muted" style="margin-top:10px">連續盤點時儲位會保留。使用藍牙掃描槍時，掃完會自動跳到下一欄。</p>
     <datalist id="dl-loc">${S.locs.map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||l.zone||'')}</option>`).join('')}</datalist>
-    <datalist id="dl-pn">${S.items.map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist>
+    <datalist id="dl-pn">${actItems().map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist>
   </section>
   <section class="card"><div class="title">最近記錄</div>
     ${recent.length?`<div class="list">${recent.map(countRow).join('')}</div>`:`<div class="empty"><b>還沒有盤點記錄</b>從上方輸入第一筆。</div>`}
@@ -742,7 +743,7 @@ V.find=()=>{
   const t0=toks[0]||'';
   const sups=[...new Set(S.items.map(i=>i.supplier).filter(Boolean))];
   const supHit=sups.filter(x=>m(squash(x))).slice(0,3);
-  const hayA=pn=>{const i=itemBy.get(pn)||{};return squash(pn+' '+(i.name||'')+' '+(i.owner||'')+' '+(i.spec||'')+' '+(i.note||''))};
+  const hayA=pn=>{const i=itemBy.get(pn)||{};return squash(pn+' '+(i.name||'')+' '+(i.owner||'')+' '+(i.spec||'')+' '+(i.note||'')+' '+(i.barcode||''))};
   const okPart=pn=>m(hayA(pn))||(!supHit.length&&m(squash(hayA(pn)+' '+((itemBy.get(pn)||{}).supplier||''))));
   let parts=[...new Set([...byPn.keys(),...S.items.map(i=>i.pn)])].filter(pn=>okPart(pn));
   parts.sort((a,b)=>(squash(b).startsWith(t0)-squash(a).startsWith(t0))||a.localeCompare(b));
@@ -764,11 +765,11 @@ V.find=()=>{
   const partCard=pn=>{
     const rows=(byPn.get(pn)||[]).sort((a,b)=>a.loc.localeCompare(b.loc));
     const tot=rows.reduce((a,x)=>a+(+x.qty||0),0),it=itemBy.get(pn);
-    const meta=[it&&it.defLoc?'預設櫃位：'+esc(pathOf(it.defLoc)||it.defLoc):'',it&&it.supplier?'廠商：'+esc(it.supplier):'',it&&it.owner?'委託：'+esc(it.owner):'',it&&it.storedAt?ymd(it.storedAt)+' 收存':'',it&&Array.isArray(it.bom)&&it.bom.length?'配方：'+it.bom.map(b=>esc(b.pn)+'×'+b.qty).join('、'):''].filter(Boolean).join('・');
-    return `<section class="card"><div class="stockhead" style="align-items:center">${thumb(pn,it)}<div class="grow"><div class="pn">${esc(pn)}</div><div class="small muted">${esc(it?.name||'（不在主檔）')}</div>${meta?`<div class="meta1">${meta}</div>`:''}</div><div class="tot">${fmt(tot)}${lowPill(it,tot)}</div></div>
+    const meta=[it&&it.defLoc?'預設櫃位：'+esc(pathOf(it.defLoc)||it.defLoc):'',it&&it.supplier?'廠商：'+esc(it.supplier):'',it&&it.owner?'委託：'+esc(it.owner):'',it&&it.storedAt?ymd(it.storedAt)+' 收存':'',it&&it.barcode?'條碼：'+esc(it.barcode):'',it&&Array.isArray(it.bom)&&it.bom.length?'配方：'+it.bom.map(b=>esc(b.pn)+'×'+b.qty).join('、'):''].filter(Boolean).join('・');
+    return `<section class="card"><div class="stockhead" style="align-items:center">${thumb(pn,it)}<div class="grow"><div class="pn">${esc(pn)}${isOff(it)?' <span class="pill warn">已停用</span>':''}</div><div class="small muted">${esc(it?.name||'（不在主檔）')}</div>${meta?`<div class="meta1">${meta}</div>`:''}</div><div class="tot">${fmt(tot)}${lowPill(it,tot)}</div></div>
       ${it&&it.spec?`<div class="small" style="margin-top:6px"><span class="pill mute">規格</span> ${esc(it.spec)}</div>`:''}${it&&it.note?`<div class="note" style="margin-top:6px">${esc(it.note)}</div>`:''}
       ${rows.length?`<div style="margin-top:8px">${rows.map(x=>stockRow(x,itemBy,'pn')).join('')}</div>`:`<p class="small muted" style="margin-top:8px">目前沒有庫存。${it&&it.defLoc?'預設放在 '+esc(pathOf(it.defLoc)||it.defLoc)+'。':''}</p>`}
-      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="reply" data-pn="${esc(pn)}">回覆主管</button>${rows.length&&S.plans.length?`<button class="btn sm" data-act="mapPart" data-pn="${esc(pn)}">平面圖</button>`:''}${rows.length?'':`<button class="btn sm" data-act="openMove" data-pn="${esc(pn)}" data-in="1">入庫</button>`}${it?`<button class="btn sm danger ${S.confirm==='i'+it.id?'armed':''}" data-act="delItem" data-id="${esc(it.id)}">${S.confirm==='i'+it.id?(rows.length?'確定淘汰，並清除庫存':'確定淘汰'):'淘汰移除'}</button>`:''}</div></section>`;
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="reply" data-pn="${esc(pn)}">回覆主管</button>${rows.length&&S.plans.length?`<button class="btn sm" data-act="mapPart" data-pn="${esc(pn)}">平面圖</button>`:''}${rows.length||isOff(it)?'':`<button class="btn sm" data-act="openMove" data-pn="${esc(pn)}" data-in="1">入庫</button>`}${bomOf(it).length&&!isOff(it)?`<button class="btn sm" data-act="openMove" data-pn="${esc(pn)}" data-bom="1">按 BOM 出庫</button>`:''}${it?`<button class="btn sm danger ${S.confirm==='i'+it.id?'armed':''}" data-act="delItem" data-id="${esc(it.id)}">${S.confirm==='i'+it.id?(rows.length?'確定淘汰，並清除庫存':'確定淘汰'):'淘汰移除'}</button>`:''}</div></section>`;
   };
   const locCard=c=>{
     const rows=(byLoc.get(c)||[]).sort((a,b)=>a.pn.localeCompare(b.pn));
@@ -789,7 +790,7 @@ V.store=()=>{
     <div class="row"><label class="btn grow" for="s-cam">${S.sphoto?'重拍':'拍照'}</label><label class="btn grow" for="s-pick">從相簿選</label></div>
     ${S.sphoto&&S.canScan?`<button class="btn" style="width:100%;margin-top:8px" data-act="scanStorePhoto">用照片辨識料號與品名</button>`:''}
     <label for="s-pn">料號</label>
-    <input id="s-pn" type="text" data-k="spn" data-sh="1" list="dl-pn" autocomplete="off" autocapitalize="characters" placeholder="沒有就留白" value="${esc(f.spn)}">
+    <div class="row"><input id="s-pn" type="text" data-k="spn" data-sh="1" list="dl-pn" autocomplete="off" autocapitalize="characters" placeholder="沒有就留白" value="${esc(f.spn)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="spn">掃條碼</button></div>
     <div class="hint" id="s-hint"></div>
     <label for="s-nm">品名、描述</label>
     <input id="s-nm" type="text" data-k="snm" autocomplete="off" placeholder="例 藍色傳動軸 Ø20，附原廠盒" value="${esc(f.snm)}">
@@ -812,7 +813,7 @@ V.store=()=>{
     <div style="height:14px"></div>
     <button class="btn primary big" data-act="store">收存</button>
     <datalist id="dl-loc">${S.locs.map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||l.zone||'')}</option>`).join('')}</datalist>
-    <datalist id="dl-pn">${S.items.map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist>
+    <datalist id="dl-pn">${actItems().map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist>
   </section>`;
 };
 /* ---------- item rows ---------- */
@@ -1244,12 +1245,13 @@ V.master=()=>V.master0()+(S.seg==='plan'?'':pqCard()+syncCard()+dataCard()+aiCar
 function resetCard(){return `<section class="card"><div class="title">重新盤點</div><p class="small muted" style="margin-bottom:10px">清除目前庫存並把盤點記錄退回待確認，可重新檢查後再核准。</p><button class="btn danger ${S.confirm==='reset'?'armed':''}" data-act="reset">${S.confirm==='reset'?'確定清除庫存':'重設期初庫存'}</button></section>`}
 
 V.master0=()=>{
-  const seg=`<div class="seg"><button class="${S.seg==='items'?'on':''}" data-act="seg" data-v="items">物料主檔 (${S.items.length})</button><button class="${S.seg==='locs'?'on':''}" data-act="seg" data-v="locs">倉庫儲位 (${S.locs.length})</button><button class="${S.seg==='plan'?'on':''}" data-act="seg" data-v="plan">平面圖 (${topPlans().length})</button></div>`;
+  const seg=`<div class="seg"><button class="${S.seg==='items'?'on':''}" data-act="seg" data-v="items">物料主檔 (${actItems().length})</button><button class="${S.seg==='locs'?'on':''}" data-act="seg" data-v="locs">倉庫儲位 (${S.locs.length})</button><button class="${S.seg==='plan'?'on':''}" data-act="seg" data-v="plan">平面圖 (${topPlans().length})</button></div>`;
   if(S.seg==='plan')return seg+planEditor();
   if(S.seg==='items') return seg+`
     <section class="card"><div class="title">新增料號</div>
       ${S.canScan?`<button class="btn primary big" style="margin-bottom:10px" data-act="openScan" data-mode="fill">拍照，自動填入下面的欄位</button>`:''}
       <label for="m-pn">料號</label><input id="m-pn" type="text" data-k="mpn" data-next="m-name" autocapitalize="characters" autocomplete="off" value="${esc(S.form.mpn)}">
+      <label for="m-bc">條碼（選填，包裝上有條碼才需要）</label><div class="row"><input id="m-bc" type="text" data-k="mbc" autocomplete="off" autocapitalize="characters" value="${esc(S.form.mbc||'')}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="bc" data-f="mbc">掃條碼</button></div>
       <label for="m-name">品名</label><input id="m-name" type="text" data-k="mname" data-next="m-sup" autocomplete="off" value="${esc(S.form.mname)}">
       <label for="m-sup">進貨廠商</label><input id="m-sup" type="text" data-k="msupplier" data-next="m-type" list="dl-sup2" autocomplete="off" value="${esc(S.form.msupplier)}"><datalist id="dl-sup2">${supOpts()}</datalist>
       <label for="m-loc">預設櫃位（指定要放在哪，選填）</label>
@@ -1266,7 +1268,7 @@ V.master0=()=>{
         <p class="small muted" style="margin:6px 0">每行一筆：料號,品名,類別,進貨廠商（後兩項可省略）。可直接從 Excel 複製貼上。</p>
         <textarea id="m-bulk" data-k="bulk" placeholder="BRG-6204,深溝球軸承 6204,原物料,三協軸承">${esc(S.form.bulk)}</textarea>
         <div style="height:8px"></div><button class="btn" data-act="importItems">匯入</button></details></section>
-    <section class="card"><div class="title">物料清單</div>${S.items.length?`<div class="list">${S.items.map(itemRow).join('')}</div>`:`<div class="empty"><b>主檔是空的</b>新增第一個料號，或一次貼上多筆。</div>`}</section>`;
+    <section class="card"><div class="title">物料清單</div>${S.items.length?itemListHtml():`<div class="empty"><b>主檔是空的</b>新增第一個料號，或一次貼上多筆。</div>`}</section>`;
   return seg+`
     <section class="card"><div class="title">新增儲位</div>
       <label for="l-code">儲位名稱（可用中文或代碼）</label><input id="l-code" type="text" data-k="lcode" data-next="l-zone" autocapitalize="characters" autocomplete="off" placeholder="例 RM-A01-1，或 原料架A-1層" value="${esc(S.form.lcode)}">
@@ -1315,15 +1317,17 @@ function renderSheet(){
   const t=S.mtype;
   sh.innerHTML=`<div class="panel" role="dialog" aria-label="庫存異動"><div class="row" style="margin-bottom:12px"><h2 style="font-size:18px" class="grow">庫存異動</h2><button class="btn sm" data-act="closeSheet">關閉</button></div>
     <div class="seg"><button class="${t==='in'?'on':''}" data-act="mtype" data-v="in">入庫</button><button class="${t==='out'?'on':''}" data-act="mtype" data-v="out">出庫</button><button class="${t==='transfer'?'on':''}" data-act="mtype" data-v="transfer">移庫</button></div>
-    <label for="x-pn">料號</label><input id="x-pn" type="text" data-k="xpn" list="dl-pn2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.xpn)}">
-    <label for="x-loc">${t==='in'?'入庫儲位':'來源儲位'}</label><input id="x-loc" type="text" data-k="xloc" list="dl-loc2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.xloc)}">
+    <label for="x-pn">料號</label><div class="row"><input id="x-pn" type="text" data-k="xpn" list="dl-pn2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.xpn)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="xpn">掃條碼</button></div>
+    <div id="x-locw"><label for="x-loc">${t==='in'?'入庫儲位':'來源儲位'}</label><input id="x-loc" type="text" data-k="xloc" list="dl-loc2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.xloc)}"></div>
     ${t==='transfer'?`<label for="x-to">移入儲位</label><input id="x-to" type="text" data-k="xto" list="dl-loc2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.xto)}">`:''}
     <label for="x-qty">數量</label><div class="row"><input id="x-qty" class="big" type="text" inputmode="numeric" data-k="xqty" autocomplete="off" placeholder="0" value="${esc(S.form.xqty)}"><span class="mono muted">PCS</span></div>
     <label for="x-memo">${t==='in'?'來自（委託人、供應商）':t==='out'?'領取人、用途':'備註'}</label><input id="x-memo" type="text" data-k="xmemo" autocomplete="off" value="${esc(S.form.xmemo)}">
+    <div id="xbom"></div>
     <div class="hint" id="xhint"></div>
     <button class="btn primary big" data-act="submitMove">確認${{in:'入庫',out:'出庫',transfer:'移庫'}[t]}</button>
-    <datalist id="dl-pn2">${S.items.map(i=>`<option value="${esc(i.pn)}">${esc(i.name)}</option>`).join('')}</datalist>
+    <datalist id="dl-pn2">${actItems().map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist>
     <datalist id="dl-loc2">${S.locs.map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||l.zone||'')}</option>`).join('')}</datalist></div>`;
+  xbomLive();
 }
 
 /* ---------- photo scan ---------- */
@@ -2093,7 +2097,7 @@ function staleLocs(){
   return [...m.values()].sort((a,b)=>a.t-b.t);
 }
 const qtyByPn=()=>{const m=new Map();S.stock.forEach(s=>m.set(s.pn,(m.get(s.pn)||0)+(+s.qty||0)));return m};
-function lowItems(){const qm=qtyByPn();return S.items.filter(i=>+i.minQty>0&&(qm.get(i.pn)||0)<+i.minQty)}
+function lowItems(){const qm=qtyByPn();return S.items.filter(i=>!isOff(i)&&+i.minQty>0&&(qm.get(i.pn)||0)<+i.minQty)}
 const lowPill=(it,tot)=>it&&+it.minQty>0&&tot<+it.minQty?`<div style="text-align:right;margin-top:2px"><span class="pill bad">低庫存 ＜ ${fmt(it.minQty)}</span></div>`:'';
 async function metaSet(o){return w(async()=>{try{await db.doc('meta/state').update(o)}catch{await db.doc('meta/state').set({...S.meta,...o})}})}
 const dget=async p=>{try{const s=await db.doc(p).get();return s.exists?s.data():null}catch{return null}};
@@ -2104,7 +2108,7 @@ function extrasHome(){
   const st=staleLocs(),lo=lowItems(),qm=qtyByPn();let h='';
   if(lo.length)h+=`<section class="card"><div class="title">低庫存（${lo.length}）</div><div class="list">${lo.slice(0,8).map(i=>`<button class="lrow" data-act="recentQ" data-q="${esc(i.pn)}"><span class="grow"><span class="pn">${esc(i.pn)}</span><span class="small muted">${esc(i.name||'')}</span></span><span class="pill bad">${fmt(qm.get(i.pn)||0)} / ${fmt(i.minQty)}</span></button>`).join('')}</div></section>`;
   if(st.length)h+=`<section class="card"><div class="title">久未核對（超過 ${staleN()} 天）</div><div class="chips">${st.slice(0,12).map(e=>`<button class="chip" data-act="goVerify" data-loc="${esc(e.loc)}"><span class="mono">${esc(e.loc)}</span><span class="small st-warn">${e.t?Math.floor((Date.now()-e.t)/DAY)+' 天':'從未'}</span></button>`).join('')}</div>${st.length>12?`<p class="small muted" style="margin:8px 0 0">還有 ${st.length-12} 個儲位</p>`:''}</section>`;
-  h+=`<section class="card"><div class="row"><button class="btn grow" data-act="qrScan">掃 QR 開啟儲位</button><button class="btn grow" data-act="report">週報</button></div></section>`;
+  h+=`<section class="card"><div class="row"><button class="btn grow" data-act="qrScan">掃 QR／條碼</button><button class="btn grow" data-act="report">週報</button></div></section>`;
   return h;
 }
 
@@ -2377,9 +2381,26 @@ Object.assign(A,{
 /* ---- QR 掃描 ---- */
 const QRS={stream:null,timer:0};
 const qrMsg=t=>{const e=$('#qr-msg');if(e)e.textContent=t};
+/* 支援的格式：QR、Data Matrix，以及物料包裝常見的一維條碼 */
+const BC_FMT=['qr_code','code_128','code_39','code_93','ean_13','ean_8','upc_a','upc_e','itf','codabar','data_matrix'];
+let BDF=null,ZXP=null;
+async function bdFormats(){if(BDF)return BDF;try{const s=await BarcodeDetector.getSupportedFormats();BDF=BC_FMT.filter(f=>s.includes(f))}catch{BDF=['qr_code']}return BDF}
+/* 手機內建的條碼辨識不支援一維條碼時，才載入 ZXing（約 330KB，只在掃描時載一次） */
+function zxLoad(){if(window.ZXing)return Promise.resolve(true);if(!ZXP)ZXP=loadScript(['vendor/zxing.min.js']).then(()=>!!window.ZXing,()=>{ZXP=null;return false});return ZXP}
+async function zxDecode(g,w,h){
+  if(!(await zxLoad()))return null;
+  const Z=window.ZXing,d=g.getImageData(0,0,w,h).data,lum=new Uint8ClampedArray(w*h);
+  for(let i=0,j=0;i<lum.length;i++,j+=4)lum[i]=(d[j]*306+d[j+1]*601+d[j+2]*117)>>10;
+  const hints=new Map([[Z.DecodeHintType.TRY_HARDER,true]]),rd=new Z.MultiFormatReader();rd.setHints(hints);
+  const src=new Z.RGBLuminanceSource(lum,w,h);
+  for(const s of [src,src.invert()]){try{const r=rd.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(s)));if(r&&r.getText())return r.getText()}catch{}finally{try{rd.reset()}catch{}}}
+  return null;
+}
 async function decodeCanvas(cv,g,w,h){
-  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(cv);if(r[0]&&r[0].rawValue)return r[0].rawValue}catch{}}
+  let has1d=false;
+  if('BarcodeDetector' in window){try{const f=await bdFormats();has1d=f.some(x=>x!=='qr_code'&&x!=='data_matrix');if(f.length){const r=await new BarcodeDetector({formats:f}).detect(cv);if(r[0]&&r[0].rawValue)return r[0].rawValue}}catch{}}
   if(window.jsQR){const d=g.getImageData(0,0,w,h),r=jsQR(d.data,w,h,{inversionAttempts:'attemptBoth'});if(r)return r.data}
+  if(!has1d){try{const t=await zxDecode(g,w,h);if(t)return t}catch{}}
   return null;
 }
 async function decodeFile(f){
@@ -2396,9 +2417,22 @@ async function decodeFile(f){
 }
 function qrStop(){clearInterval(QRS.timer);QRS.timer=0;if(QRS.stream){QRS.stream.getTracks().forEach(t=>t.stop());QRS.stream=null}}
 function handleQR(text){
-  const m=/^whs:L:(.+)$/.exec(String(text).trim()),code=norm(m?m[1]:text);
-  if(!S.locs.some(l=>l.code===code)){qrMsg('找不到儲位「'+code+'」，可能是別的 QR 或已刪除。');return false}
-  qrStop();S.qrs=null;S.tab='verify';S.form.vloc=code;render();try{scrollTo(0,0)}catch{}toast('已開啟 '+code);return true;
+  const raw=String(text).trim(),m=/^whs:L:(.+)$/.exec(raw),q=S.qrs||{},mode=q.mode||'any';
+  const openLoc=code=>{qrStop();S.qrs=null;S.tab='verify';S.form.vloc=code;render();try{scrollTo(0,0)}catch{}toast('已開啟 '+code);return true};
+  if(m){
+    if(mode!=='any'){qrMsg('這是儲位的 QR，不是物料條碼。');return false}
+    const code=norm(m[1]);
+    if(!S.locs.some(l=>l.code===code)){qrMsg('找不到儲位「'+code+'」，可能是別的 QR 或已刪除。');return false}
+    return openLoc(code);
+  }
+  const code=norm(raw);if(!code){qrMsg('沒有讀到內容，請再試一次。');return false}
+  if(mode==='bc'){
+    const o=bcOwner(code,S.editItem||'');if(o){qrMsg('條碼 '+code+' 已經綁在 '+o.pn+'，一個條碼只能對應一個料號。');return false}
+    qrStop();const f=q.f||'mbc',cur=bcList(S.form[f]);if(!cur.includes(code))cur.push(code);S.form[f]=cur.join(', ');S.qrs=null;render();toast('已填入條碼 '+code);return true;
+  }
+  if(mode==='any'&&S.locs.some(l=>l.code===code))return openLoc(code);
+  const it=itemByCode(code);if(it){qrDone(it);return true}
+  qrStop();q.miss=code;S.form.qbpn='';render();return false;
 }
 Object.assign(A,{
   qrScan(){S.qrs={};render()},
@@ -2406,7 +2440,7 @@ Object.assign(A,{
   async qrCam(){
     try{
       const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});QRS.stream=st;
-      const v=$('#qr-vid');v.srcObject=st;v.hidden=false;await v.play();qrMsg('把 QR 對準畫面…');
+      const v=$('#qr-vid');v.srcObject=st;v.hidden=false;await v.play();qrMsg('把 QR 或條碼對準畫面，條碼要橫放、整條入鏡…');
       const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});let busy=false;
       QRS.timer=setInterval(async()=>{
         if(busy||!v.videoWidth)return;busy=true;
@@ -2419,7 +2453,7 @@ Object.assign(A,{
 document.addEventListener('change',async e=>{
   const t=e.target;if(!t||t.id!=='qr-file'||!t.files[0])return;
   const f=t.files[0];t.value='';qrMsg('辨識中…');
-  try{const r=await decodeFile(f);if(!r){qrMsg('沒有辨識到 QR，請靠近一點、對焦後再拍一次。');return}handleQR(r)}catch{qrMsg('圖片讀取失敗。')}
+  try{const r=await decodeFile(f);if(!r){qrMsg('沒有辨識到 QR 或條碼，請靠近一點、對焦後再拍一次；也可以在下面手動輸入。');return}handleQR(r)}catch{qrMsg('圖片讀取失敗。')}
 });
 
 /* ---- 更新提示 ---- */
@@ -2442,7 +2476,7 @@ function renderXo(){
   else if(S.asm){kind='asm';key='asm'+S.asm.rev;html=asmHtml(S.asm)}
   else if(S.rep){kind='rep';key='rep';html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">週報</h2><button class="btn sm" data-act="repClose">關閉</button></div><textarea id="rp-text" class="plain" style="min-height:260px">${esc(S.rep.text)}</textarea><div class="row" style="margin-top:12px">${navigator.share?`<button class="btn primary grow" data-act="repShare">分享…</button>`:''}<button class="btn ${navigator.share?'':'primary'} grow" data-act="repCopy">複製</button><button class="btn grow" data-act="repPrint">列印／PDF</button></div><button class="btn" style="width:100%;margin-top:8px" data-act="repXls">匯出 Excel（多個工作表）</button></div>`}
   else if(S.qr){kind='qr';key='qr'+S.qr.locs.join('|');html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">儲位 QR 標籤（${S.qr.locs.length}）</h2><button class="btn sm" data-act="qrClose">關閉</button></div><p class="small muted" style="margin:0 0 8px">貼在櫃子上，用「掃 QR」一掃就開啟該儲位的核對畫面。</p><div class="qrgrid" style="max-height:48vh;overflow:auto">${S.qr.locs.map(labelHtml).join('')}</div><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="qrPrint">列印</button><button class="btn grow" data-act="qrPng">下載圖片</button></div></div>`}
-  else if(S.qrs){kind='qrs';key='qrs';html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">掃 QR 開啟儲位</h2><button class="btn sm" data-act="qrScanClose">關閉</button></div><video id="qr-vid" playsinline muted hidden style="width:100%;border-radius:8px;margin-bottom:8px;background:#000"></video><div class="row"><label class="btn primary grow big" for="qr-file" style="min-height:52px">拍照掃描</label>${navigator.mediaDevices&&navigator.mediaDevices.getUserMedia?`<button class="btn grow" style="min-height:52px" data-act="qrCam">即時掃描</button>`:''}</div><input id="qr-file" type="file" accept="image/*" capture="environment" hidden><p id="qr-msg" class="small muted" style="margin:10px 0 0">拍下儲位標籤上的 QR 就會跳到該儲位。</p></div>`}
+  else if(S.qrs){kind='qrs';key='qrs'+(S.qrs.mode||'')+'|'+(S.qrs.miss||'');html=qrsHtml()}
   if(!kind){if(el.dataset.k){qrStop();el.hidden=true;el.innerHTML='';el.dataset.k='';el.style.background=''}return}
   el.style.background=(kind==='login'||kind==='blocked')?'var(--bg)':'';
   el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;if(kind==='asm')asmLive();
@@ -2463,7 +2497,7 @@ function asmInfo(a){
   return {N,need};
 }
 function asmHtml(a){
-  const items=S.items,withStock=items.filter(i=>S.stock.some(s=>s.pn===i.pn&&s.qty>0));
+  const items=actItems(),withStock=items.filter(i=>S.stock.some(s=>s.pn===i.pn&&s.qty>0));
   const ex=S.items.find(x=>x.pn===norm(a.out));
   const rows=a.rows.map((r,i)=>{
     const pn=norm(r.pn),opts=S.stock.filter(s=>s.pn===pn&&s.qty>0);
@@ -2605,7 +2639,13 @@ function backStep(){
   if(S.form.q){S.form.q='';render();return true}
   return false;
 }
-try{
+/* App 版：由 @capacitor/app 外掛把 Android 返回鍵（含左右滑返回手勢）交給這裡處理；
+   沒有這個外掛時，系統會直接關掉 App，下面的網頁歷史紀錄做法在 App 裡收不到返回事件 */
+const CAPAPP=(()=>{try{const C=window.Capacitor,P=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.App;return P&&typeof P.addListener==='function'&&typeof P.exitApp==='function'?P:null}catch{return null}})();
+if(CAPAPP){
+  try{CAPAPP.addListener('backButton',()=>{try{if(backStep())return}catch{}S.exit=1;render()})}catch{}
+  Object.assign(A,{exitCancel(){S.exit=0;render()},exitGo(){S.exit=0;render();try{CAPAPP.exitApp()}catch{}}});
+}else try{
   /* 手機瀏覽器會略過「沒有操作過頁面就加入」的歷史紀錄，所以等第一次點擊後才加入緩衝紀錄 */
   const coarse=window.matchMedia&&matchMedia('(pointer:coarse)').matches;
   if(location.protocol.startsWith('http')&&(window.top===window||coarse)&&history.pushState){
@@ -2630,6 +2670,235 @@ try{
     });
   }
 }catch{}
+
+/* ================= v47：物料條碼、BOM 拆解出庫、物料停用 ================= */
+/* 停用：active===false。舊資料沒有這個欄位，一律當作使用中 */
+function isOff(i){return !!i&&i.active===false}
+function actItems(){return S.items.filter(i=>!isOff(i))}
+/* 條碼：一個料號可以有多個條碼，存成「A, B」；比對時統一轉大寫、去空白 */
+function bcList(s){return String(s||'').split(/[,，;；\s]+/).map(norm).filter(Boolean)}
+function itemByCode(code){const c=norm(code);if(!c)return null;return S.items.find(i=>i.pn===c)||S.items.find(i=>bcList(i.barcode).includes(c))||null}
+function bcOwner(code,exceptId){const c=norm(code);return c?S.items.find(i=>i.id!==exceptId&&bcList(i.barcode).includes(c))||null:null}
+function bomOf(it){return it&&Array.isArray(it.bom)?it.bom.filter(b=>b&&b.pn&&(parseInt(b.qty,10)||0)>0):[]}
+function bomHas(pn,target,d){if(d>8)return true;if(pn===target)return true;const it=S.items.find(i=>i.pn===pn);return bomOf(it).some(b=>bomHas(b.pn,target,d+1))}
+/* @@BOM-BEGIN ---------- BOM 拆解出庫：算出每個零件要從哪個儲位扣多少 ---------- */
+function bomNeed(bom,N){const m=new Map();(bom||[]).forEach(b=>{const q=(parseInt(b.qty,10)||0)*N;if(b&&b.pn&&q>0)m.set(b.pn,(m.get(b.pn)||0)+q)});return m}
+function bomAlloc(bom,N,stock){
+  /* 每個零件：先找「一個儲位就夠用」的（放最久的優先），都不夠才從放最久的開始分幾個儲位扣；總數不夠就列進 short，不扣 */
+  const take=[],short=[];
+  for(const [pn,need] of bomNeed(bom,N)){
+    const rows=stock.filter(s=>s.pn===pn&&(+s.qty||0)>0).sort((a,b)=>((+a.since||0)-(+b.since||0))||String(a.loc).localeCompare(String(b.loc)));
+    const have=rows.reduce((t,s)=>t+(+s.qty||0),0);
+    if(have<need){short.push({pn,need,have});continue}
+    const one=rows.find(s=>(+s.qty||0)>=need);
+    if(one){take.push({pn,loc:one.loc,qty:need});continue}
+    let left=need;for(const s of rows){if(left<=0)break;const q=Math.min(left,+s.qty||0);take.push({pn,loc:s.loc,qty:q});left-=q}
+  }
+  return {take,short};
+}
+function bomUnits(take,mv,max){
+  /* 項目不多（≤ max）時全部放同一筆交易：要嘛全部扣成功、要嘛全部不動 */
+  const u=t=>({ops:t.map(x=>({pn:x.pn,loc:x.loc,d:-x.qty})),moves:t.map(x=>({type:'out',pn:x.pn,loc:x.loc,qty:x.qty,...mv}))});
+  if(take.length<=max)return take.length?[u(take)]:[];
+  const by=new Map();take.forEach(x=>{if(!by.has(x.pn))by.set(x.pn,[]);by.get(x.pn).push(x)});
+  const out=[];for(const g of by.values())for(let i=0;i<g.length;i+=max)out.push(u(g.slice(i,i+max)));
+  return out;
+}
+/* @@BOM-END */
+
+/* ---- 庫存異動視窗：按 BOM 扣零件 ---- */
+function xbomItem(){const it=S.items.find(i=>i.pn===norm(S.form.xpn));return S.mtype==='out'&&bomOf(it).length?it:null}
+function xbomOn(){
+  const it=xbomItem();if(!it)return false;
+  /* 預設：成品本身沒有庫存 → 按 BOM 扣零件；有庫存 → 扣成品庫存。可以手動切換 */
+  if(S.form.xbomPn!==it.pn){S.form.xbomPn=it.pn;S.form.xbom=!S.stock.some(s=>s.pn===it.pn&&(+s.qty||0)>0)}
+  return !!S.form.xbom;
+}
+function xbomHtml(){
+  const it=xbomItem();if(!it)return '';
+  const on=xbomOn(),qs=String(S.form.xqty||'').trim(),N=/^\d+$/.test(qs)&&+qs>0?+qs:0;
+  let body='';
+  if(on){
+    if(!N)body=`<p class="small muted" style="margin:6px 0 0">輸入數量後，這裡會列出每個零件要從哪個儲位扣多少。</p>`;
+    else{
+      const {take,short}=bomAlloc(bomOf(it),N,S.stock),nm=pn=>esc((S.items.find(i=>i.pn===pn)||{}).name||'');
+      body=`<div class="list" style="margin-top:6px">${take.map(x=>`<div class="small" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　扣 <b>${fmt(x.qty)}</b> ← <span class="loc">${esc(x.loc)}</span></div>`).join('')}${short.map(x=>`<div class="small st-bad" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　需要 ${fmt(x.need)}，全部只有 ${fmt(x.have)}，不夠</div>`).join('')}</div>`+
+        (short.length?`<p class="small st-bad" style="margin:6px 0 0">零件不夠時不會出庫，也不會只扣一部分。</p>`:`<p class="small muted" style="margin:6px 0 0">成品 ${esc(it.pn)} 本身的庫存不會動。</p>`);
+    }
+  }
+  return `<label>出庫方式（${esc(it.pn)} 有 BOM）</label><div class="seg"><button type="button" class="${on?'':'on'}" data-act="xbomSet" data-v="0">扣成品庫存</button><button type="button" class="${on?'on':''}" data-act="xbomSet" data-v="1">按 BOM 扣零件</button></div>${body}`;
+}
+function xbomLive(){
+  const e=$('#xbom');if(!e)return;e.innerHTML=xbomHtml();
+  const lw=$('#x-locw');if(lw)lw.hidden=xbomOn();
+}
+
+/* ---- 掃描結果 ---- */
+function qrDone(it){
+  const mode=(S.qrs&&S.qrs.mode)||'any';qrStop();S.qrs=null;
+  if(mode==='xpn'){S.form.xpn=it.pn;const sh=$('#sheet');if(sh)sh.dataset.open='';render()}
+  else if(mode==='cpn'){S.form.pn=it.pn;render();hint();setTimeout(()=>{const q=$('#f-qty');if(q)q.focus()},50)}
+  else if(mode==='spn'){S.form.spn=it.pn;render();sHint()}
+  else{S.tab='find';S.form.q=it.pn;pushRecent(it.pn);render();try{scrollTo(0,0)}catch{}}
+  toast(isOff(it)?`${it.pn} 已停用`:`${it.pn} ${it.name||''}`,isOff(it)?'warn':'');
+}
+function qrsMissHtml(code){
+  const can=!(S.me&&S.me.role==='viewer');
+  return `<div class="banner bad" style="margin-bottom:10px;display:block"><b>主檔找不到「${esc(code)}」</b>${can?`<br><span class="small">如果這是某個料號包裝上的條碼，選料號後按「綁定」，以後一掃就會帶出這個料號。</span>`:''}</div>
+  ${can?`<label for="qb-pn">綁到哪個料號</label><div class="row"><input id="qb-pn" type="text" data-k="qbpn" list="dl-qb" autocomplete="off" autocapitalize="characters" style="flex:1;min-width:0" value="${esc(S.form.qbpn||'')}"><button class="btn primary" data-act="bcBind">綁定</button></div>
+  <datalist id="dl-qb">${actItems().map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist><div style="height:10px"></div>`:''}`;
+}
+function qrsHtml(){
+  const q=S.qrs,mode=q.mode||'any';
+  const title=mode==='any'?'掃 QR／條碼':'掃條碼';
+  const tip=mode==='any'?'掃儲位標籤上的 QR 會開啟該儲位；掃物料包裝上的條碼會找到那個料號。':mode==='bc'?'掃包裝上的條碼，會填進「條碼」欄位。':'掃包裝上的條碼，會帶出料號。';
+  const cam=navigator.mediaDevices&&navigator.mediaDevices.getUserMedia;
+  return `<div class="panel" role="dialog" aria-label="掃描"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">${title}</h2><button class="btn sm" data-act="qrScanClose">關閉</button></div>
+  ${q.miss?qrsMissHtml(q.miss):''}
+  <video id="qr-vid" playsinline muted hidden style="width:100%;border-radius:8px;margin-bottom:8px;background:#000"></video>
+  <div class="row"><label class="btn ${q.miss?'':'primary'} grow big" for="qr-file" style="min-height:52px">拍照掃描</label>${cam?`<button class="btn grow" style="min-height:52px" data-act="qrCam">即時掃描</button>`:''}</div>
+  <input id="qr-file" type="file" accept="image/*" capture="environment" hidden>
+  <div class="row" style="margin-top:10px"><input id="qr-man" type="text" data-k="qrman" autocomplete="off" autocapitalize="characters" placeholder="掃不到？手動輸入條碼" style="flex:1;min-width:0" value=""><button class="btn" data-act="qrManual">${mode==='bc'?'填入':'查詢'}</button></div>
+  <p id="qr-msg" class="small muted" style="margin:10px 0 0">${tip}</p></div>`;
+}
+
+/* ---- 料號編輯：條碼、BOM、停用 ---- */
+function itemEditExtra(i){
+  const rows=S.form.eibom||[],opts=actItems().filter(x=>x.pn!==i.pn);
+  const st=S.stock.filter(x=>x.pn===i.pn).reduce((t,x)=>t+(+x.qty||0),0);
+  return `<label for="ei-bc">條碼（可以有好幾個，用逗號分開；藍牙掃描槍可以直接掃進來）</label><div class="row"><input id="ei-bc" type="text" data-k="eibc" autocomplete="off" autocapitalize="characters" value="${esc(S.form.eibc||'')}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="bc" data-f="eibc">掃條碼</button></div>
+  <div class="title" style="margin-top:14px">BOM（做一個 ${esc(i.pn)} 要用哪些零件）</div>
+  <p class="small muted" style="margin:0 0 4px">有 BOM 的料號，出庫時可以選「按 BOM 扣零件」。不需要就留空。</p>
+  ${rows.map((r,k)=>`<div class="row" style="margin-top:6px"><input type="text" data-bomr="${k}" data-bomf="pn" list="dl-bomc" autocomplete="off" autocapitalize="characters" placeholder="零件料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><span class="small muted">每個用</span><input type="number" min="1" inputmode="numeric" data-bomr="${k}" data-bomf="qty" value="${esc(r.qty)}" style="width:70px"><button class="btn sm" data-act="bomDel" data-i="${k}" aria-label="移除這個零件">✕</button></div>`).join('')}
+  <button class="btn sm" style="margin-top:6px" data-act="bomAdd">＋ 加零件</button>
+  <datalist id="dl-bomc">${opts.map(x=>`<option value="${esc(x.pn)}">${esc(x.name||'')}</option>`).join('')}</datalist>
+  <div class="title" style="margin-top:14px">停用</div>
+  ${isOff(i)?`<p class="small" style="margin:0 0 6px"><span class="pill warn">已停用</span> ${i.offAt?ymd(i.offAt)+' ':''}${esc(i.offBy||'')}${i.offAt||i.offBy?' 停用。':''}異動和帳本紀錄都還在。</p><button class="btn okb" data-act="itemOn" data-id="${esc(i.id)}">重新啟用</button>`
+  :`<p class="small muted" style="margin:0 0 6px">不再使用的料號可以停用：清單和選單裡不再出現，也不能再入庫；異動、帳本紀錄都會保留，隨時可以重新啟用。${st?`目前還有 ${fmt(st)} PCS 庫存，停用後仍可出庫、移庫把它用完。`:''}</p><button class="btn ${S.confirm==='off'+i.id?'armed':''}" data-act="itemOff" data-id="${esc(i.id)}">${S.confirm==='off'+i.id?'確定停用':'停用這個料號'}</button>`}`;
+}
+function itemListHtml(){
+  const off=S.items.filter(isOff),list=S.showOff?S.items:S.items.filter(i=>!isOff(i));
+  return (list.length?`<div class="list">${list.map(itemRow).join('')}</div>`:`<div class="empty"><b>沒有使用中的料號</b>${off.length?'停用的料號在下面。':''}</div>`)
+    +(off.length?`<button class="btn sm" style="margin-top:10px" data-act="toggleOff">${S.showOff?'隱藏已停用的料號':`顯示已停用的料號（${off.length}）`}</button>`:'');
+}
+{
+  const _ir=itemRow;
+  itemRow=function(i){
+    let h=_ir(i);
+    if(S.editItem===i.id){
+      const k='<div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="saveItem"',p=h.lastIndexOf(k);
+      return p>=0?h.slice(0,p)+itemEditExtra(i)+h.slice(p):h;
+    }
+    const b=bomOf(i),add=(i.barcode?`<span class="small">條碼：<span class="mono">${esc(i.barcode)}</span></span>`:'')+(b.length?`<span class="small">BOM：${b.map(x=>esc(x.pn)+'×'+x.qty).join('、')}</span>`:'');
+    const k='</div><span class="pill mute">',p=h.indexOf(k);
+    if(p>=0)h=h.slice(0,p)+add+'</div>'+(isOff(i)?'<span class="pill warn">已停用</span>':'')+h.slice(p+6);
+    if(isOff(i))h=h.replace('<div class="item"','<div class="item off"');
+    return h;
+  };
+}
+Object.assign(A,{
+  toggleOff(){S.showOff=!S.showOff;render()},
+  bomAdd(){S.form.eibom=S.form.eibom||[];S.form.eibom.push({pn:'',qty:'1'});render();setTimeout(()=>{const r=[...document.querySelectorAll('[data-bomf="pn"]')].pop();if(r)r.focus()},0)},
+  bomDel(d){(S.form.eibom||[]).splice(+d.i,1);render()},
+  async itemOff(d){
+    const i=S.items.find(x=>x.id===d.id);if(!i)return;
+    if(S.confirm!=='off'+d.id){arm('off'+d.id);return}
+    S.confirm=null;
+    if(await w(()=>db.doc('items/'+i.id).update({active:false,offAt:Date.now(),offBy:who()}))){S.editItem=null;render();toast(`已停用 ${i.pn}，紀錄都保留`)}
+  },
+  async itemOn(d){
+    const i=S.items.find(x=>x.id===d.id);if(!i)return;
+    if(await w(()=>db.doc('items/'+i.id).update({active:true,offAt:0,offBy:''}))){render();toast(`已重新啟用 ${i.pn}`)}
+  },
+  xbomSet(d){S.form.xbom=d.v==='1';xbomLive()},
+  qrScan(d){qrStop();S.form.qrman='';S.form.qbpn='';S.qrs={mode:(d&&d.mode)||'any',f:(d&&d.f)||''};render()},
+  qrManual(){const e=$('#qr-man'),v=String((e&&e.value)||S.form.qrman||'').trim();if(!v){toast('請輸入條碼','bad');return}S.form.qrman='';if(e)e.value='';handleQR(v)},
+  async bcBind(){
+    const q=S.qrs;if(!q||!q.miss)return;const code=norm(q.miss),pn=norm(S.form.qbpn),it=S.items.find(i=>i.pn===pn);
+    if(!pn){toast('請選一個料號','bad');return}
+    if(!it){toast(`主檔沒有「${pn}」`,'bad');return}
+    if(isOff(it)){toast(`${pn} 已停用，請先重新啟用`,'bad');return}
+    const o=bcOwner(code,it.id);if(o){toast(`這個條碼已經綁在 ${o.pn}`,'bad');return}
+    const v=[...new Set([...bcList(it.barcode),code])].join(', ');
+    if(await w(()=>db.doc('items/'+it.id).update({barcode:v}))){S.form.qbpn='';q.miss='';toast(`已把條碼綁到 ${it.pn}`);qrDone({...it,barcode:v})}
+  },
+});
+/* 編輯料號：帶入條碼、BOM；儲存時一起檢查、寫入 */
+{
+  const _e=A.editItem;
+  A.editItem=function(d){_e.call(A,d);const i=S.items.find(x=>x.id===d.id);if(i){S.form.eibc=i.barcode||'';S.form.eibom=bomOf(i).map(b=>({pn:b.pn,qty:String(b.qty)}));render()}};
+  const _s=A.saveItem;
+  A.saveItem=async function(d){
+    const i=S.items.find(x=>x.id===d.id);if(!i)return _s.call(A,d);
+    const bcs=bcList(S.form.eibc);
+    for(const c of bcs){const o=bcOwner(c,i.id);if(o){toast(`條碼 ${c} 已經綁在 ${o.pn}，一個條碼只能對應一個料號`,'bad');return}}
+    const np=norm(S.form.einew||''),self=np||i.pn;
+    const rows=(S.form.eibom||[]).map(r=>({pn:norm(r.pn),qty:parseInt(r.qty,10)})).filter(r=>r.pn);
+    for(const r of rows){
+      if(r.pn===self||r.pn===i.pn){toast('BOM 不能用自己當零件','bad');return}
+      if(!S.items.some(x=>x.pn===r.pn)){toast(`BOM 的「${r.pn}」不在主檔`,'bad');return}
+      if(!(r.qty>=1)){toast(`${r.pn} 的用量請輸入 1 以上的整數`,'bad');return}
+      if(bomHas(r.pn,self,0)||bomHas(r.pn,i.pn,0)){toast(`${r.pn} 的 BOM 又用到 ${self}，會繞圈，請檢查`,'bad');return}
+    }
+    const agg=new Map();rows.forEach(r=>agg.set(r.pn,(agg.get(r.pn)||0)+r.qty));
+    const bom=[...agg].map(([pn,qty])=>({pn,qty})),bc=bcs.join(', ');
+    const merged=!!np&&np!==i.pn&&S.items.some(x=>x.pn===np);
+    await _s.call(A,d);
+    if(S.editItem||merged)return;
+    const id=np&&np!==i.pn?sid(np):d.id;
+    await w(()=>db.doc('items/'+id).update({barcode:bc,bom}));
+  };
+  const _add=A.addItem;
+  A.addItem=async function(){
+    const pn=norm(S.form.mpn),bcs=bcList(S.form.mbc);
+    const ex=S.items.find(i=>i.pn===pn);
+    if(ex&&isOff(ex)){toast(`${pn} 已在主檔但停用中，請在清單按「顯示已停用」後重新啟用`,'bad');return}
+    for(const c of bcs){const o=bcOwner(c,'');if(o){toast(`條碼 ${c} 已經綁在 ${o.pn}`,'bad');return}}
+    await _add.call(A);
+    if(pn&&S.form.mpn===''&&bcs.length){S.form.mbc='';await w(()=>db.doc('items/'+sid(pn)).update({barcode:bcs.join(', ')}));render()}
+  };
+}
+/* 入庫、收存、組裝：停用的料號擋下；出庫：按 BOM 扣零件 */
+{
+  const _sm=A.submitMove;
+  A.submitMove=async function(){
+    const pn=norm(S.form.xpn),it=S.items.find(i=>i.pn===pn),t=S.mtype;
+    const bad=m=>{const h=$('#xhint');if(h){h.className='hint bad';h.textContent=m}};
+    if(t==='in'&&isOff(it))return bad(`${pn} 已停用，不能入庫。要再用，請先到「主檔」重新啟用。`);
+    if(t==='out'&&xbomOn()){
+      const qs=String(S.form.xqty||'').trim(),memo=(S.form.xmemo||'').trim();
+      if(!/^\d+$/.test(qs)||+qs<1)return bad('數量請輸入 1 以上的整數。');
+      if(isOff(it))return bad(`${pn} 已停用，不能按 BOM 出庫。`);
+      const N=+qs,{take,short}=bomAlloc(bomOf(it),N,S.stock);
+      if(short.length)return bad('零件不夠，這次沒有出庫：'+short.map(x=>`${x.pn} 需要 ${fmt(x.need)}、只有 ${fmt(x.have)}`).join('；'));
+      let R;
+      const ok=await w(async()=>{R=await stockPost('bom',bomUnits(take,{memo:`BOM 出庫 ${pn} ×${N}`+(memo?'・'+memo:'')},TX_MAX),{label:`BOM 出庫 ${pn} × ${N}`})});
+      if(ok){S.sheet=false;$('#sheet').dataset.open='';render();toast(R==='queued'?'沒有網路，BOM 出庫已暫存，連上後自動送出':`已按 BOM 出庫 ${pn} × ${fmt(N)}，扣了 ${take.length} 筆零件庫存`)}
+      return;
+    }
+    return _sm.call(A);
+  };
+  const _om=A.openMove;
+  A.openMove=function(d){S.form.xbomPn='';_om.call(A,d);if(d&&d.bom&&d.pn){S.mtype='out';S.form.xbomPn=norm(d.pn);S.form.xbom=true;$('#sheet').dataset.open='';render()}};
+  const _st=A.store;
+  A.store=async function(){const it=S.items.find(i=>i.pn===norm(S.form.spn));if(isOff(it)){toast(`${it.pn} 已停用，不能收存。要再用，請先到「主檔」重新啟用。`,'bad');return}return _st.call(A)};
+  const _ag=A.asmGo;
+  A.asmGo=async function(){const a=S.asm,it=a&&S.items.find(i=>i.pn===norm(a.out));if(isOff(it)){a.msg=`${it.pn} 已停用，不能再組裝產出。`;const e=$('#asm-msg');if(e)e.textContent=a.msg;return}return _ag.call(A)};
+}
+/* 掃描槍或手打的條碼：在料號欄按 Enter／離開欄位時，自動換成對應的料號 */
+document.addEventListener('change',e=>{
+  const t=e.target,map={'f-pn':'pn','s-pn':'spn','x-pn':'xpn'},k=t&&map[t.id];if(!k)return;
+  const v=norm(t.value);if(!v||S.items.some(i=>i.pn===v))return;
+  const it=itemByCode(v);if(!it)return;
+  S.form[k]=it.pn;t.value=it.pn;toast(`條碼 ${v} → ${it.pn}`);
+  if(k==='pn')hint();else if(k==='spn')sHint();else xbomLive();
+},true);
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t||!t.dataset)return;
+  if(t.dataset.bomr!==undefined){const r=(S.form.eibom||[])[+t.dataset.bomr];if(r)r[t.dataset.bomf]=t.value;return}
+  if(t.id==='x-pn'||t.id==='x-qty')setTimeout(xbomLive,0);
+});
+document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='qr-man'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();A.qrManual()}});
 
 /* ---- 規格選項 ---- */
 function specOpts(){const m=new Map();S.items.forEach(i=>{const v=(i.spec||'').trim();if(v)m.set(v,(m.get(v)||0)+1)});return [...m].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>x[0])}
