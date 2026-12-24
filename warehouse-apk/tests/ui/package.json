@@ -1,0 +1,12 @@
+{
+  "name": "warehouse-ui-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node t1.mjs && node t2.mjs && node t3.mjs"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "158.0.1",
+    "playwright-core": "1.66.1"
+  }
+}

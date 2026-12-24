@@ -76,7 +76,7 @@ main{display:flex;flex-direction:column;gap:14px;padding-top:14px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin:12px 0 4px}
 label:first-child{margin-top:0}
-input[type=text],select,textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 12px;min-height:44px}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 12px;min-height:44px}
 input.big{font-size:26px;font-family:var(--mono);font-weight:600;min-height:58px;text-align:right}
 textarea{min-height:96px;font-family:var(--mono);font-size:13px}
 .seg{display:flex;background:var(--sunk);border-radius:8px;padding:3px;gap:3px}
@@ -107,7 +107,7 @@ textarea{min-height:96px;font-family:var(--mono);font-size:13px}
 .item{padding:10px 0;display:flex;gap:10px;align-items:center;min-width:0}
 .item .t{display:flex;flex-direction:column;min-width:0;flex:1}
 .qty{font:600 17px var(--mono);white-space:nowrap}
-.qtyin{width:84px;text-align:right;font:600 16px var(--mono);padding:6px 8px;min-height:38px}
+input.qtyin{width:84px;text-align:right;font:600 16px var(--mono);padding:6px 8px;min-height:38px}
 .lrow{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:8px 0;cursor:pointer;border-top:1px solid var(--line)}
 .lrow .q{margin-left:auto;font:600 20px var(--mono)}
 .lrow .go{font-size:12px;color:var(--accent);font-weight:700}
@@ -129,8 +129,8 @@ nav button.on::before{content:"";position:absolute;left:22%;right:22%;top:0;heig
 nav .badge{position:absolute;top:6px;left:calc(50% + 12px);background:var(--accent);color:var(--accent-ink);font:600 11px var(--mono);border-radius:99px;padding:0 6px;min-width:18px;text-align:center}
 
 /* sheet + toast */
-#xo,#sheet,#scan,#check,#reply,#map,#pic,#guide{position:fixed;inset:0;z-index:40;background:rgba(10,20,24,.55);display:flex;align-items:flex-end;justify-content:center}
-#xo .panel,#sheet .panel,#scan .panel,#check .panel,#reply .panel,#map .panel,#pic .panel,#guide .panel{background:var(--surface);width:100%;max-width:560px;border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:92%;overflow:auto}
+#xo,#scan,#check,#reply,#map,#pic,#guide{position:fixed;inset:0;z-index:40;background:rgba(10,20,24,.55);display:flex;align-items:flex-end;justify-content:center}
+#xo .panel,#scan .panel,#check .panel,#reply .panel,#map .panel,#pic .panel,#guide .panel{background:var(--surface);width:100%;max-width:560px;border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:92%;overflow:auto}
 #map{z-index:38}#guide{z-index:55}
 .mock{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;background:var(--bg);display:flex;flex-direction:column;gap:8px}
 .mock .q{font:600 18px var(--mono)}
@@ -171,6 +171,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .meta1{font-size:12.5px;color:var(--muted)}
 .pagehead{display:flex;align-items:center;gap:10px;margin:0 0 10px}.pagehead b{font-size:18px}
 .st-bad{color:var(--bad)}
+.row>.btn:not(.grow),header .btn{white-space:nowrap;flex-shrink:0}header h1,header .sub,header .who{white-space:nowrap}
+.hint+label{margin-top:14px}
 .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.acts .btn{min-height:46px}
 details.more.flat{margin-top:0;border-top:0;padding-top:0}
 details.more{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
@@ -195,7 +197,7 @@ textarea.plain{font-family:var(--sans);font-size:15px}
 .cand input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-3px;margin-right:8px}
 @media (prefers-reduced-motion:no-preference){.spin{animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:50;background:var(--tag);color:var(--tag-ink);padding:9px 14px;border-radius:8px;font-size:14px;max-width:90%;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#toast{position:fixed;pointer-events:none;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:50;background:var(--tag);color:var(--tag-ink);padding:9px 14px;border-radius:8px;font-size:14px;max-width:90%;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 #toast.bad{background:var(--bad);color:#fff}
 @media (prefers-reduced-motion:no-preference){#toast{animation:up .18s ease-out}@keyframes up{from{opacity:0;transform:translate(-50%,6px)}}}
 #xo{z-index:60}
@@ -223,7 +225,6 @@ textarea.plain{font-family:var(--sans);font-size:15px}
   <main id="view"></main>
 </div>
 <nav><div class="in" id="tabs"></div></nav>
-<div id="sheet" hidden></div>
 <div id="scan" hidden></div>
 <div id="check" hidden></div>
 <div id="reply" hidden></div>
@@ -460,7 +461,7 @@ function syncCard(){
   const body=S.cloud?`
     ${busy?`<p><span class="spin"></span>${esc(busy)}</p>`:`<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn primary grow" data-act="fbCopy">複製連線碼（給其他裝置）</button><button class="btn grow" data-act="fbUpload">上傳本機資料到雲端</button></div>
     <div class="row" style="margin-top:8px"><button class="btn danger grow ${S.confirm==='fboff'?'armed':''}" data-act="fbOff">${S.confirm==='fboff'?'確定，改回只用本機':'停用雲端共用'}</button></div>`}
-    <p class="small muted" style="margin-top:8px">其他裝置：開啟 App → 主檔 → 多裝置共用，貼上連線碼就會連到同一份資料。</p>`:`
+    <p class="small muted" style="margin-top:8px">其他裝置：開啟 App → 設定 → 多裝置共用，貼上連線碼就會連到同一份資料。</p>`:`
     <label for="fb-cfg">Firebase 設定，或其他裝置給你的連線碼</label>
     <textarea id="fb-cfg" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='貼上 firebaseConfig（有 apiKey、projectId 那一段）或連線碼' style="width:100%"></textarea>
     <label for="fb-team">共用代碼（選填，留白會自動產生；換一個代碼就是另一份獨立的資料）</label>
@@ -528,9 +529,7 @@ V.count=()=>{
   if(opened||S.stock.length)h+=verifyHtml();
   return h+(opened?countsLogCard():'');
 };
-const firstCount=()=>{
-  const recent=S.counts.slice(0,8);
-  return `
+const firstCount=()=>`
   <section class="card">
     <div class="title">輸入盤點數量</div>
     <label for="f-loc">儲位</label>
@@ -545,7 +544,6 @@ const firstCount=()=>{
     <p class="small muted" style="margin-top:10px">連續盤點時儲位會保留。使用藍牙掃描槍時，掃完會自動跳到下一欄。</p>
     <datalist id="dl-loc">${locOpts()}</datalist><datalist id="dl-pn">${pnOpts()}</datalist>
   </section>`;
-};
 function countsLogCard(){
   const done=S.counts.filter(c=>c.status!=='pending');
   if(!done.length)return '';
@@ -555,7 +553,7 @@ function countsLogCard(){
 function countRow(c){
   const {itemBy}=ctx();const it=itemBy.get(c.pn);
   return `<div class="item"><div class="t"><div class="row"><span class="loc">${esc(c.loc)}</span><span class="pn">${esc(c.pn)}</span></div>
-    <span class="small muted">${esc(it?.name||'主檔無此料號')}・${esc(c.by||'')}・${when(c.at)}</span></div>
+    <span class="small muted">${esc(it?.name||'主檔沒有這個料號')}・${esc(c.by||'')}・${when(c.at)}</span></div>
     <span class="qty">${fmt(c.qty)}</span>
     ${c.status==='pending'?'':`<span class="pill ok">已核准</span>`}<button class="btn sm ${S.confirm==='c'+c.id?'armed':''}" data-act="delCount" data-id="${esc(c.id)}">${S.confirm==='c'+c.id?'確定刪除':'刪除'}</button></div>`;
 }
@@ -615,7 +613,7 @@ function partText(pn){
   const L=[`【${pn}】${it&&it.name||''}`.trim()];
   if(!rows.length)L.push('目前沒有庫存。');else{L.push(`剩餘 ${fmt(tot)} PCS`);rows.forEach(r=>L.push(`・${pathOf(r.loc)||r.loc}：${fmt(r.qty)} PCS`))}
   if(it&&it.supplier)L.push('進貨廠商：'+it.supplier);
-  if(it&&(it.owner||it.storedAt))L.push([it.owner?'委託：'+it.owner:'',it.storedAt?ymd(it.storedAt)+' 收存':''].filter(Boolean).join('，'));
+  if(it&&(it.owner||it.storedAt))L.push([it.owner?'委託：'+it.owner:'',it.storedAt?ymd(it.storedAt)+' 入庫':''].filter(Boolean).join('，'));
   L.push(rows.length&&rows.every(r=>verInfo(r).ok)?'（今天已現場核對）':'（系統帳面數量）');
   return L.join('\n');
 }
@@ -765,7 +763,7 @@ V.find=()=>{
   const partCard=pn=>{
     const rows=(byPn.get(pn)||[]).sort((a,b)=>a.loc.localeCompare(b.loc));
     const tot=rows.reduce((a,x)=>a+(+x.qty||0),0),it=itemBy.get(pn);
-    const meta=[it&&it.defLoc?'預設櫃位：'+esc(pathOf(it.defLoc)||it.defLoc):'',it&&it.supplier?'廠商：'+esc(it.supplier):'',it&&it.owner?'委託：'+esc(it.owner):'',it&&it.storedAt?ymd(it.storedAt)+' 收存':'',it&&it.barcode?'條碼：'+esc(it.barcode):'',it&&Array.isArray(it.bom)&&it.bom.length?'BOM：'+it.bom.map(b=>esc(b.pn)+'×'+b.qty).join('、'):''].filter(Boolean).join('・');
+    const meta=[it&&it.defLoc?'預設櫃位：'+esc(pathOf(it.defLoc)||it.defLoc):'',it&&it.supplier?'廠商：'+esc(it.supplier):'',it&&it.owner?'委託：'+esc(it.owner):'',it&&it.storedAt?ymd(it.storedAt)+' 入庫':'',it&&it.barcode?'條碼：'+esc(it.barcode):'',it&&Array.isArray(it.bom)&&it.bom.length?'BOM：'+it.bom.map(b=>esc(b.pn)+'×'+b.qty).join('、'):''].filter(Boolean).join('・');
     return `<section class="card"><div class="stockhead" style="align-items:center">${thumb(pn,it)}<div class="grow"><div class="pn">${esc(pn)}${isOff(it)?' <span class="pill warn">已停用</span>':''}</div><div class="small muted">${esc(it?.name||'（不在主檔）')}</div>${meta?`<div class="meta1">${meta}</div>`:''}</div><div class="tot">${fmt(tot)}${lowPill(it,tot)}</div></div>
       ${it&&it.spec?`<div class="small" style="margin-top:6px"><span class="pill mute">規格</span> ${esc(it.spec)}</div>`:''}${it&&it.note?`<div class="note" style="margin-top:6px">${esc(it.note)}</div>`:''}
       ${rows.length?`<div style="margin-top:8px">${rows.map(x=>stockRow(x,itemBy,'pn')).join('')}</div>`:`<p class="small muted" style="margin-top:8px">目前沒有庫存。${it&&it.defLoc?'預設放在 '+esc(pathOf(it.defLoc)||it.defLoc)+'。':''}</p>`}
@@ -863,7 +861,7 @@ function planEditor(){
     ${sel.type==='loc'?`<label for="pp-loc">儲位名稱（可用中文或代碼）</label><input id="pp-loc" type="text" data-pp="loc" autocomplete="off" autocapitalize="off" value="${esc(sel.loc)}">
       <button class="btn sm" style="margin:6px 0" data-act="ppList">${S.ppList?'收起已建立的儲位':'從已建立的儲位選'}</button>
       ${S.ppList?`<div class="chips" style="max-height:180px;overflow:auto;margin-bottom:6px">${S.locs.map(l=>`<button class="chip ${sel.loc===l.code?'on':''}" data-act="ppPickLoc" data-loc="${esc(l.code)}"><span class="mono" style="white-space:normal;overflow-wrap:anywhere;text-align:left">${esc(l.code)}</span></button>`).join('')||'<span class="small muted">主檔還沒有儲位</span>'}</div>`:''}
-      <div class="hint ${sel.loc?(known.has(sel.loc)?'ok':'warn'):''}">${sel.loc?(known.has(sel.loc)?'已連到主檔儲位。':'主檔還沒有這個儲位。'):'輸入名稱，或從清單選一個已建立的儲位。'}</div>${sel.loc&&!known.has(sel.loc)?`<button class="btn sm" data-act="ppMakeLoc">建立這個儲位</button>`:''}`
+      <div class="hint ${sel.loc?(known.has(sel.loc)?'ok':'warn'):''}">${sel.loc?(known.has(sel.loc)?'已連到這個儲位。':'還沒有建立這個儲位。'):'輸入名稱，或從清單選一個已建立的儲位。'}</div>${sel.loc&&!known.has(sel.loc)?`<button class="btn sm" data-act="ppMakeLoc">建立這個儲位</button>`:''}`
       :`<label for="pp-label">文字</label><input id="pp-label" type="text" data-pp="label" autocomplete="off" value="${esc(sel.label)}">`}
     ${sel.type==='loc'&&cabDepth(pl)<3?`<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="cabOpen">${pl.isCab?(sel.cab?'進入格位圖':'編輯格位'):(sel.cab?'進入櫃位圖':'編輯櫃位')}</button>${sel.cab?`<button class="btn ${S.confirm==='cabrm'?'armed':''}" data-act="cabRm">${S.confirm==='cabrm'?'確定移除':'移除櫃位圖'}</button>`:''}</div><p class="small muted" style="margin-top:6px">${sel.cab?'這個儲位有櫃位圖，會顯示 ▦。再點一下已選取的儲位也能進入。':'把這個儲位當成一座櫃子，另開一張圖畫出裡面的格子。'}</p>`:''}
     <div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="small muted">寬</span><button class="btn sm" data-act="ppSize" data-a="w" data-d="-20">−</button><button class="btn sm" data-act="ppSize" data-a="w" data-d="20">＋</button><span class="small muted">高</span><button class="btn sm" data-act="ppSize" data-a="h" data-d="-20">−</button><button class="btn sm" data-act="ppSize" data-a="h" data-d="20">＋</button></div>
@@ -907,7 +905,7 @@ function svgPt(e){const svg=$('#plan-svg');const pt=svg.createSVGPoint();pt.x=e.
 let drag=null;
 function mapPlanFor(locs){let best=null,bn=0;topPlans().forEach(p=>{const n=locs.filter(l=>planHasLoc(p,l)).length;if(n>bn){best=p;bn=n}});return best}
 function openMap(locs,pick){
-  if(!topPlans().length){toast('還沒有平面圖。到「主檔 → 平面圖」畫一張。','bad');return}
+  if(!topPlans().length){toast('還沒有平面圖。到「設定 → 平面圖」畫一張。','bad');return}
   const pl=mapPlanFor(locs)||(pick?topPlans()[0]:null);
   if(!pl){toast('這個儲位還沒畫在平面圖上','bad');return}
   S.map={planId:pl.id,hl:locs,pick:!!pick,sel:locs.length===1&&!pick?locs[0]:null,full:false,rev:1};
@@ -1017,13 +1015,13 @@ async function importPlan(file){
 function uploadCard(){
   if(!S.canScan)return '';
   return `<section class="card"><div class="title">上傳現有平面圖</div>
-    <p class="small muted" style="margin-bottom:10px">拍照或上傳 CAD、設計圖的圖片，Claude 會辨識區域、貨架和文字，轉成可以編輯的平面圖。會建立成新的一張，不會改到現有的。</p>
+    <p class="small muted" style="margin-bottom:10px">拍照或上傳 CAD、設計圖的圖片，AI 會辨識區域、貨架和文字，轉成可以編輯的平面圖。會建立成新的一張，不會改到現有的。</p>
     ${S.planBusy?`<p><span class="spin"></span>正在辨識，約需 10 到 40 秒…</p>`:`<label class="btn primary big" for="p-up">拍照或選擇圖片</label>`}</section>`;
 }
 function importBanner(){
   const im=S.planImport;if(!im||im.id!==S.planId)return '';
   return `<section class="card"><div class="banner ok" style="margin-bottom:${im.missing.length?10:0}px"><span class="grow">${im.msg?esc(im.msg):`已辨識 ${im.count} 個圖形，其中 ${im.locs} 個儲位。這是草稿，請對照背景圖調整位置和名稱。`}</span></div>
-    ${im.missing.length?`<p class="small" style="margin-bottom:8px">主檔還沒有這些儲位：${im.missing.map(m=>esc(m.code)).join('、')}</p><div class="row"><button class="btn primary grow" data-act="createMissing">全部建立到主檔</button><button class="btn grow" data-act="dismissImport">略過</button></div>`:`<button class="btn sm" style="margin-top:8px" data-act="dismissImport">知道了</button>`}</section>`;
+    ${im.missing.length?`<p class="small" style="margin-bottom:8px">還沒有建立這些儲位：${im.missing.map(m=>esc(m.code)).join('、')}</p><div class="row"><button class="btn primary grow" data-act="createMissing">建立這些儲位</button><button class="btn grow" data-act="dismissImport">略過</button></div>`:`<button class="btn sm" style="margin-top:8px" data-act="dismissImport">知道了</button>`}</section>`;
 }
 async function setPlanBg(file){
   const pl=S.pl;if(!pl)return;
@@ -1121,7 +1119,7 @@ function renderCheck(){
   if(el.dataset.rev===sig){updateChk();return}
   el.dataset.rev=sig;
   const v=verInfo(st);
-  const meta=[it.supplier?'廠商：'+esc(it.supplier):'',it.owner?'委託：'+esc(it.owner):'',it.storedAt?ymd(it.storedAt)+' 收存':'',st.since?'放了 '+age(st.since):''].filter(Boolean).join('・');
+  const meta=[it.supplier?'廠商：'+esc(it.supplier):'',it.owner?'委託：'+esc(it.owner):'',it.storedAt?ymd(it.storedAt)+' 入庫':'',st.since?'放了 '+age(st.since):''].filter(Boolean).join('・');
   el.innerHTML=`<div class="panel" role="dialog" aria-label="確認數量">
     <div class="row" style="margin-bottom:10px"><span class="loc" style="font-size:20px;padding:4px 12px">${esc(c.loc)}</span>${pathHtml(c.loc)?'<span style="margin-left:8px">'+pathHtml(c.loc)+'</span>':''}${S.plans.length?`<button class="btn sm" style="margin-left:10px" data-act="mapLoc" data-loc="${esc(c.loc)}">平面圖</button>`:''}<span class="grow"></span><button class="btn sm" data-act="closeCheck">關閉</button></div>
     ${it.ph?`<img class="shot" style="margin:0 0 10px;cursor:pointer" data-act="viewPhoto" data-pn="${esc(c.pn)}" data-ph="${esc(sid(c.pn))}" src="${BLANK}" alt="零件照片，點一下放大">`:''}
@@ -1265,7 +1263,7 @@ function xLive(){
   const h=$('#x-phint');if(h){h.className='hint '+(!pn?'':it?'ok':'warn');h.textContent=!pn?'':it?`${it.name||'（無品名）'}・現有 ${fmt(totOf(pn))}${isOff(it)?'・已停用':''}`:'主檔沒有這個料號。'}
   xbomLive();
   const on=xbomOn(),lw=$('#x-locw');
-  if(lw)lw.innerHTML=on||!it?'':`<label>從哪個儲位拿</label>${rows.length?`<div class="chips">${rows.map(r=>`<button class="chip ${r.loc===f.xloc?'on':''}" data-act="pickFrom" data-loc="${esc(r.loc)}"><span class="mono">${esc(r.loc)}</span><span class="small muted">有 ${fmt(r.qty)}</span></button>`).join('')}</div>`:`<p class="small st-warn">這個料號目前沒有庫存。</p>`}`;
+  if(lw)lw.innerHTML=on||!it?'':`<label style="display:block;margin-top:14px">從哪個儲位拿</label>${rows.length?`<div class="chips">${rows.map(r=>`<button class="chip ${r.loc===f.xloc?'on':''}" data-act="pickFrom" data-loc="${esc(r.loc)}"><span class="mono">${esc(r.loc)}</span><span class="small muted">有 ${fmt(r.qty)}</span></button>`).join('')}</div>`:`<p class="small st-warn">這個料號目前沒有庫存。</p>`}`;
   const c=$('#x-chips');if(c)c.innerHTML=locPick(pn,'pickTo',f.xto,f.xloc);
   const p=$('#x-prev'),qs=String(f.xqty||'').trim(),n=/^\d+$/.test(qs)?+qs:0,cur=+(rows.find(r=>r.loc===f.xloc)||{}).qty||0;
   if(p){
@@ -1332,7 +1330,7 @@ function bomEditor(k,self){
   const rows=S.form[k]||[],nm=pn=>{const x=itemOf(norm(pn));return x?`${esc(x.name||'')}・現有 ${fmt(totOf(x.pn))}`:pn?'<span class="st-warn">主檔沒有這個料號</span>':''};
   return `<div id="bom-ed"><div class="title" style="margin:16px 0 4px">BOM${self?`（做一個 ${esc(self)} 要用哪些零件）`:'（做一個要用哪些零件）'}</div>
   <p class="small muted" style="margin:0 0 4px">設定後，生產會自動扣料，出庫也能按 BOM 扣零件。不需要就留空，之後也能補。</p>
-  ${rows.map((r,i)=>`<div class="row" style="margin-top:8px"><input type="text" id="bom-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="pn" list="dl-bomc" autocomplete="off" autocapitalize="characters" placeholder="零件料號" aria-label="零件料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><span class="small muted" style="white-space:nowrap">每個用</span><input type="number" min="1" inputmode="numeric" id="bomq-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="qty" aria-label="每個用幾個" value="${esc(r.qty)}" style="width:64px"><button class="btn sm" data-act="bomDel" data-k="${k}" data-i="${i}" aria-label="移除這個零件">✕</button></div><div class="small muted" data-bomn="${i}">${nm(r.pn)}</div>`).join('')}
+  ${rows.map((r,i)=>`<div class="row" style="margin-top:8px"><input type="text" id="bom-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="pn" list="dl-bomc" autocomplete="off" autocapitalize="characters" placeholder="零件料號" aria-label="零件料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><span class="small muted" style="white-space:nowrap">每個用</span><input type="number" min="1" inputmode="numeric" id="bomq-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="qty" aria-label="每個用幾個" value="${esc(r.qty)}" style="width:64px;flex:none"><button class="btn sm" data-act="bomDel" data-k="${k}" data-i="${i}" aria-label="移除這個零件">✕</button></div><div class="small muted" data-bomn="${i}">${nm(r.pn)}</div>`).join('')}
   <button class="btn sm" style="margin-top:8px" data-act="bomAdd" data-k="${k}">＋ 加零件</button>
   <datalist id="dl-bomc">${actItems().filter(x=>x.pn!==self).map(x=>`<option value="${esc(x.pn)}">${esc(x.name||'')}</option>`).join('')}</datalist></div>`;
 }
@@ -1408,7 +1406,7 @@ V.setup=()=>{
   const row=(key,n)=>{let [t,d]=SETS[key];if(key==='members'&&!S.me){t='管理者密碼';d='刪除類的操作要先輸入密碼'}
     return `<button class="lrow" data-act="${key==='qr'?'qrAll':key==='week'?'report':'openSet'}" data-v="${key}"><span class="grow"><b>${t}</b>${n?` <span class="pill warn">${n}</span>`:''}<br><span class="small muted">${d}</span></span><span class="go" aria-hidden="true">›</span></button>`};
   const grp=(t,h)=>`<section class="card"><div class="title" style="margin-bottom:4px">${t}</div>${h}</section>`;
-  return grp('倉庫',row('locs')+row('plan')+row('qr'))+grp('資料',row('backup')+row('trash',S.trash.length)+row('week'))+grp('帳號與連線',row('members')+row('sync')+row('pq',pqCount()))+grp('其他',row('days')+row('ai')+(S.meta.opened?row('reset'):''));
+  return grp('倉庫',row('locs')+row('plan')+row('qr'))+grp('資料',row('backup')+row('trash',S.trash.length)+row('week'))+grp('帳號與連線',row('members')+row('sync')+row('pq',(S.pq||[]).length))+grp('其他',row('days')+row('ai')+(S.meta.opened?row('reset'):''));
 };
 function locsPage(){
   const n=new Map();S.stock.forEach(s=>n.set(s.loc,(n.get(s.loc)||0)+1));
@@ -1436,49 +1434,10 @@ function memberPage(){
 const TABMAP={store:['move','in'],verify:['count'],review:['count'],master:['items']};
 function setDone(t,l,pn,stored){S.done={t,l:l.filter(Boolean),pn,stored:!!stored};S.tab='move';render();try{scrollTo(0,0)}catch{}}
 const doneT=(R,n)=>R==='queued'?`${n}已暫存，連上網路後會自動送出`:`${n}完成`;
-Object.assign(A,{
-  tab(d){
-    const m=TABMAP[d.tab],mt=(m&&m[1])||d.mt;
-    S.tab=m?m[0]:d.tab;if(mt)S.mtype=mt;
-    S.set=d.set||'';S.newItem=false;S.editItem=null;S.editFrom='';S.done=null;S.confirm=null;render();scrollTo(0,0);
-  },
-  go(d){A.tab(d)},
-  openSet(d){S.set=d.v;S.confirm=null;render();scrollTo(0,0)},
-  setBack(){S.set='';S.confirm=null;render();scrollTo(0,0)},
-  ityp(d){S.ityp=d.v;S.imore=0;render()},
-  imore(){S.imore=(S.imore||100)+100;render()},
-  newItem(d){S.newItem=true;S.editItem=null;S.editFrom=S.tab!=='items'?S.tab:'';S.tab='items';if(d&&d.pn)S.form.mpn=d.pn;render();scrollTo(0,0)},
-  itemBack(){editDone();render();scrollTo(0,0)},
-  mtype(d){
-    const f=S.form,pn=S.mtype==='in'?f.spn:S.mtype==='make'?(S.asm&&S.asm.out):f.xpn;S.mtype=d.v;S.done=null;
-    if(itemOf(norm(pn))){if(d.v==='in'){if(!f.spn)f.spn=pn}else if(d.v!=='make'&&!f.xpn)f.xpn=pn}
-    render();
-  },
-  openMove(d){
-    d=d||{};const f=S.form,pn=d.pn||'',t=d.in?'in':(d.t||'out');
-    S.tab='move';S.mtype=t;S.done=null;S.editItem=null;S.newItem=false;S.confirm=null;
-    if(t==='in'){f.spn=pn;f.sloc=d.loc||'';f.sqty=''}
-    else{f.xpn=pn;f.xloc=d.loc||'';f.xto='';f.xqty='';f.xmemo='';f.xbomPn='';if(d.bom&&pn){f.xbomPn=norm(pn);f.xbom=true}}
-    render();try{scrollTo(0,0)}catch{}
-  },
-  openAsm(d){
-    S.tab='move';S.mtype='make';S.done=null;S.editItem=null;S.newItem=false;S.asm=asmNew();
-    if(d&&d.pn){S.asm.out=norm(d.pn);asmFillOut(S.asm)}
-    render();try{scrollTo(0,0)}catch{}
-  },
-  doneClose(){S.done=null;render();const e=$(S.mtype==='in'?'#s-pn':S.mtype==='make'?'#as-out':'#x-pn');if(e)e.focus()},
-  pickPn(d){if(S.mtype==='in'){S.form.spn=d.pn;S.form.sloc=''}else{S.form.xpn=d.pn;S.form.xloc=''}render()},
-  pickFrom(d){S.form.xloc=d.loc;xLive()},
-  pickTo(d){S.form.xto=d.loc;const e=$('#x-to');if(e)e.value=d.loc;xLive()},
-  asmPick(d){S.asm=asmNew();S.asm.out=d.pn;asmFillOut(S.asm);render()},
-  asmLoc(d){if(S.asm)S.asm.loc=d.loc;render()},
-  askNo(){S.ask=null;render()},
-  askYes(){const a=S.ask;S.ask=null;if(!a)return;S.askOK=a.pn;render();A[a.act]()},
-});
 const xClear=()=>['xpn','xloc','xto','xqty','xmemo','xbomPn'].forEach(k=>S.form[k]='');
 /* 要建立新料號之前先問一次；已經問過同一個料號就放行 */
 function askNew(act,pn,name,noPn){
-  if(S.askOK===pn){S.askOK='';return true}
+  if(S.askOK===pn||(S.me&&S.me.role==='viewer')){S.askOK='';return true}
   S.ask={act,pn,name,noPn};render();return false;
 }
 function askHtml(a){
@@ -1525,11 +1484,62 @@ const FILL_PROMPT='這是一張零件、料號標籤、包裝或規格書的照�
 const SCAN_PROMPT='這是一張倉庫或工廠現場的照片，可能是工程圖標題欄、料號標籤、貨架標籤、銘牌、BOM 或清單。請找出照片中所有的料號（也可能標示為圖號、P/N、Part No.、品號）以及對應品名。只回傳 JSON 陣列，每筆格式 {"pn":"料號","name":"品名，沒有就留空字串","type":"原物料、半成品、成品其中之一，不確定就留空字串"}。料號必須逐字照抄照片上的字元，不可猜測或補字，看不清楚的就不要列出。最多 20 筆，找不到就回傳 []。';
 const SCAN_ERR={bad_key:'Gemini API key 無效。請到「設定 → AI 辨識」檢查有沒有貼完整，或到 Google AI Studio 重新建一把。',key_new:'Google 還不認得這把 key。如果是剛建立的，等一分鐘再試；等過還是不行，請重新貼上或另建一把。',no_perm:'這把 key 沒有權限，可能被停用或專案受限。請到 Google AI Studio 重新建一把。',no_model:'Google 沒有提供這個模型給你的 key。請到「設定 → AI 辨識」把模型改成 '+GDEF+'。',bad_req:'Gemini 不接受這次的內容。請到「設定 → AI 辨識」確認模型是 '+GDEF+'，或換一張照片。',busy:'Gemini 現在忙線，過一兩分鐘再試。',cancelled:'已取消，沒有送出任何資料。',network:'連不上 Gemini，請檢查網路。',ai_error:'Gemini 回傳錯誤，請稍後再試。',not_granted:'你沒有允許使用 Claude 辨識，可以手動輸入。',sampling_disabled:'這個帳號無法使用辨識功能，請手動輸入。',images_unavailable:'這個畫面無法傳送照片，請手動輸入。',rate_limited:'辨識次數已達上限，請稍後再試。',image_rejected:'這張照片無法讀取，請換一張。',invalid_json:'沒有讀到料號。請拍近一點、光線充足、文字對正再試。',empty_completion:'沒有讀到料號。請拍近一點再試。',session_expired:'登入已過期，請重新開啟頁面。'};
 function scanState(p){const sc=S.scan;if(sc){Object.assign(sc,p);sc.rev=(sc.rev||0)+1}render()}
+/* ----- 手機內讀字：把讀到的字和主檔料號比對，只列候選，一律由人選 ----- */
+const tight=s=>String(s||'').normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');
+/* 容易讀錯的字形收成同一個：O Q D→0、I L→1、Z→2、S→5、G→6、B→8 */
+const LOOK={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',G:'6',B:'8'};
+const foldLook=s=>tight(s).replace(/[OQDILZSGB]/g,c=>LOOK[c]);
+/* 兩個字串是否最多差一個字（換、多、少） */
+function near1(a,b){
+  if(a===b)return true;const la=a.length,lb=b.length;if(Math.abs(la-lb)>1)return false;
+  let i=0;while(i<la&&i<lb&&a[i]===b[i])i++;
+  let j=0;while(j<la-i&&j<lb-i&&a[la-1-j]===b[lb-1-j])j++;
+  return Math.max(la,lb)-i-j<=1;
+}
+function ocrMatch(lines,items){
+  const L=lines.map(x=>String(x||'').normalize('NFKC').trim()).filter(Boolean),toks=new Set();
+  const add=l=>{for(const re of [/[\s:;,=()\[\]|]+/,/[\s:;,=()\[\]|\p{Script=Han}]+/u]){const w=l.split(re).map(tight).filter(Boolean);
+    for(let i=0;i<w.length;i++){let s='';for(let j=i;j<w.length&&j<i+5;j++){s+=w[j];toks.add(s)}}}};
+  L.forEach(add);for(let i=0;i+1<L.length;i++)if(/[-_/.]$/.test(L[i]))add(L[i]+L[i+1]);
+  const T=[...toks],F=new Set(T.map(foldLook)),out=[];
+  for(const it of items){
+    const k=tight(it.pn),f=foldLook(it.pn);if(!k)continue;
+    let r=-1;
+    if(toks.has(k)||bcList(it.barcode).some(c=>tight(c).length>3&&toks.has(tight(c))))r=0;
+    else if(k.length>=3&&F.has(f))r=1;
+    else if(k.length>=5&&/\d/.test(k)&&[...F].some(t=>t.length>=5&&/\d/.test(t)&&(t.startsWith(f)||f.startsWith(t)||f.endsWith(t)||(f.length>=6&&near1(t,f)))))r=2;
+    if(r>=0)out.push({pn:it.pn,name:it.name||'',rank:r,off:isOff(it)});
+  }
+  const best=out.length?Math.min(...out.map(o=>o.rank)):9;
+  return out.filter(o=>o.rank<2||best===2).sort((a,b)=>a.rank-b.rank||b.pn.length-a.pn.length||a.pn.localeCompare(b.pn)).slice(0,12);
+}
+/* 照片縮到長邊 2000，轉成外掛要的 base64 */
+async function ocrData(file){
+  const u=URL.createObjectURL(file);
+  try{
+    const im=await new Promise((ok,no)=>{const x=new Image();x.onload=()=>ok(x);x.onerror=()=>no({code:'image_rejected'});x.src=u});
+    const k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.92).split(',')[1];
+  }finally{URL.revokeObjectURL(u)}
+}
+/* 找料號、盤點一律在手機裡讀；入庫照片沒有 AI 可用時才用這個（AI 還能順便認品名） */
+const scanLocal=mode=>!!NATIVE_OCR()&&(mode==='search'||mode==='count'||(mode==='store'&&!S.canScan));
+async function runLocal(sc,file){
+  try{
+    const o=NATIVE_OCR(),data=await ocrData(file);
+    const r=await Promise.race([o.read({data}),new Promise((_,no)=>setTimeout(()=>no({code:'timeout'}),30000))]);
+    if(S.scan!==sc)return;
+    const lines=((r&&r.lines)||[]).map(x=>String(x).trim()).filter(Boolean),hits=ocrMatch(lines,S.items);
+    scanState({status:'done',hits,lines,msg:!lines.length?'沒有讀到字。請拍近一點、光線充足、文字對正再試。':hits.length?'':'主檔裡沒有對得上的料號。可以按下面讀到的字，直接拿去用。'});
+  }catch(e){if(S.scan!==sc)return;scanState({status:'err',msg:e&&e.code==='timeout'?'讀太久了，請再拍一次。':'這張照片讀不出來，請換一張再試。'})}
+}
 async function runScan(file){
   const sc=S.scan;if(!file||!sc)return;
   if(sc.url){try{URL.revokeObjectURL(sc.url)}catch{}}
   let url='';try{url=URL.createObjectURL(file)}catch{}
-  scanState({status:'busy',cands:[],url,msg:''});
+  scanState({status:'busy',cands:[],hits:null,lines:null,url,msg:''});
+  if(scanLocal(sc.mode))return runLocal(sc,file);
   try{
     const smp=await getAI();
     const fill=sc.mode==='fill';
@@ -1561,11 +1571,11 @@ function renderScan(){
   if(el.dataset.rev===String(sc.rev||0))return;
   el.dataset.rev=String(sc.rev||0);
   const have=new Set(S.items.map(i=>i.pn));
-  const m=sc.mode==='master';
+  const m=sc.mode==='master',loc=scanLocal(sc.mode);
   const acc=S.scanAccept||'image/*';
   el.innerHTML=`<div class="panel" role="dialog" aria-label="拍照辨識料號">
-    <div class="row" style="margin-bottom:6px"><h2 style="font-size:18px" class="grow">${sc.mode==='fill'?'拍照自動填入':'拍照辨識料號'}</h2><button class="btn sm" data-act="closeScan">關閉</button></div>
-    <p class="small muted">拍工程圖標題欄、料號標籤或清單，文字要清楚、對正。辨識結果請核對後再使用。</p>
+    <div class="row" style="margin-bottom:6px"><h2 style="font-size:18px" class="grow">${sc.mode==='fill'?'拍照自動填入':'拍照找料號'}</h2><button class="btn sm" data-act="closeScan">關閉</button></div>
+    <p class="small muted">${loc?'拍料號標籤上的字，字要清楚、對正。在手機裡讀字，照片不會送出去，也不需要網路。':'拍工程圖標題欄、料號標籤或清單，文字要清楚、對正。照片會送到 Google 的 Gemini，結果請核對後再使用。'}</p>
     <div class="row" style="margin-top:12px">
       <label class="btn primary grow" style="text-align:center" for="scan-cam">拍照</label>
       <label class="btn grow" style="text-align:center" for="scan-pick">從相簿選</label>
@@ -1575,12 +1585,14 @@ function renderScan(){
     ${sc.url?`<img class="shot" src="${esc(sc.url)}" alt="已選擇的照片">`:''}
     ${sc.status==='busy'?`<p style="margin-top:14px"><span class="spin"></span>辨識中，請稍候…</p>`:''}
     ${sc.msg?`<p class="hint ${sc.status==='err'?'bad':'warn'}" style="margin-top:12px">${esc(sc.msg)}</p>`:''}
+    ${sc.status==='done'&&sc.hits&&sc.hits.length?`<div style="margin-top:12px"><div class="title">${sc.hits[0].rank?'可能是這些，請確認':'找到的料號，按一下選擇'}</div>${sc.hits.map((h,i)=>`<button class="lrow" data-act="useHit" data-i="${i}"><span class="grow"><span class="pn">${esc(h.pn)}</span>${h.off?' <span class="pill mute">已停用</span>':''}<br><span class="small muted">${esc(h.name)}${sc.mode==='search'||sc.mode==='store'?'　現有 '+fmt(totOf(h.pn)):''}</span></span><span class="pill ${h.rank?'warn':'ok'}">${['完全相同','字形相近，請確認','部分相同，請確認'][h.rank]}</span></button>`).join('')}</div>`:''}
+    ${sc.status==='done'&&sc.lines&&sc.lines.length?`<div style="margin-top:14px"><div class="small muted">照片上讀到的字，按一下可以直接${sc.mode==='search'?'搜尋':'填進料號'}</div><div class="chips" style="margin-top:6px">${sc.lines.slice(0,12).map((l,i)=>`<button class="chip" data-act="useLine" data-i="${i}">${esc(l.slice(0,40))}</button>`).join('')}</div></div>`:''}
     ${sc.status==='done'&&sc.cands.length?`<div style="margin-top:12px"><div class="title">辨識結果（可修改）</div>
       ${sc.cands.map((c,i)=>`<div class="cand">
         ${m?`<input type="checkbox" data-cc="${i}" ${c.on?'checked':''} aria-label="加入">`:''}
         <input id="sc-pn-${i}" class="pnin" type="text" data-ci="${i}" data-cf="pn" value="${esc(c.pn)}" autocapitalize="characters" autocomplete="off" aria-label="料號">
         ${m?'':`<button class="btn sm primary" data-act="useScanned" data-i="${i}">使用</button>`}
-        ${have.has(c.pn)?`<span class="pill ok">已在主檔</span>`:`<span class="pill warn">${m?'新料號':'主檔無'}</span>`}
+        ${have.has(c.pn)?`<span class="pill ok">已在主檔</span>`:`<span class="pill warn">${m?'新料號':'主檔沒有'}</span>`}
         ${m?`<input id="sc-nm-${i}" class="nmin" type="text" data-ci="${i}" data-cf="name" value="${esc(c.name)}" placeholder="品名" autocomplete="off" aria-label="品名">`:(c.name?`<span class="small muted" style="flex-basis:100%">${esc(c.name)}</span>`:'')}
       </div>`).join('')}</div>
       ${m?`<div style="height:12px"></div><button class="btn primary big" data-act="addScanned">加入主檔</button>`:''}`:''}
@@ -1997,6 +2009,8 @@ const A={
   },
   openScan(d){S.scan={mode:d.mode,status:'idle',cands:[],url:'',msg:'',rev:1};render()},
   closeScan(){if(S.scan&&S.scan.url){try{URL.revokeObjectURL(S.scan.url)}catch{}}S.scan=null;render()},
+  useHit(d){const h=S.scan&&S.scan.hits&&S.scan.hits[+d.i];if(h)applyScan(h.pn,h.name)},
+  useLine(d){const l=S.scan&&S.scan.lines&&S.scan.lines[+d.i];if(l)applyScan(S.scan.mode==='search'?l.trim():norm(l),'')},
   useScanned(d){
     const c=S.scan&&S.scan.cands[+d.i];if(!c)return;
     const pn=norm(c.pn);if(!pn)return;
@@ -2032,6 +2046,45 @@ const A={
     }
   }
 };
+Object.assign(A,{
+  tab(d){
+    const m=TABMAP[d.tab],mt=(m&&m[1])||d.mt;
+    S.tab=m?m[0]:d.tab;if(mt)S.mtype=mt;
+    S.set=d.set||'';S.newItem=false;S.editItem=null;S.editFrom='';S.done=null;S.confirm=null;render();scrollTo(0,0);
+  },
+  go(d){A.tab(d)},
+  openSet(d){S.set=d.v;S.confirm=null;render();scrollTo(0,0)},
+  setBack(){S.set='';S.confirm=null;render();scrollTo(0,0)},
+  ityp(d){S.ityp=d.v;S.imore=0;render()},
+  imore(){S.imore=(S.imore||100)+100;render()},
+  newItem(d){S.newItem=true;S.editItem=null;S.editFrom=S.tab!=='items'?S.tab:'';S.tab='items';if(d&&d.pn)S.form.mpn=d.pn;render();scrollTo(0,0)},
+  itemBack(){editDone();render();scrollTo(0,0)},
+  mtype(d){
+    const f=S.form,pn=S.mtype==='in'?f.spn:S.mtype==='make'?(S.asm&&S.asm.out):f.xpn;S.mtype=d.v;S.done=null;
+    if(itemOf(norm(pn))){if(d.v==='in'){if(!f.spn)f.spn=pn}else if(d.v!=='make'&&!f.xpn)f.xpn=pn}
+    render();
+  },
+  openMove(d){
+    d=d||{};const f=S.form,pn=d.pn||'',t=d.in?'in':(d.t||'out');
+    S.tab='move';S.mtype=t;S.done=null;S.editItem=null;S.newItem=false;S.confirm=null;
+    if(t==='in'){f.spn=pn;f.sloc=d.loc||'';f.sqty=''}
+    else{f.xpn=pn;f.xloc=d.loc||'';f.xto='';f.xqty='';f.xmemo='';f.xbomPn='';if(d.bom&&pn){f.xbomPn=norm(pn);f.xbom=true}}
+    render();try{scrollTo(0,0)}catch{}
+  },
+  openAsm(d){
+    S.tab='move';S.mtype='make';S.done=null;S.editItem=null;S.newItem=false;S.asm=asmNew();
+    if(d&&d.pn){S.asm.out=norm(d.pn);asmFillOut(S.asm)}
+    render();try{scrollTo(0,0)}catch{}
+  },
+  doneClose(){S.done=null;render();const e=$(S.mtype==='in'?'#s-pn':S.mtype==='make'?'#as-out':'#x-pn');if(e)e.focus()},
+  pickPn(d){if(S.mtype==='in'){S.form.spn=d.pn;S.form.sloc=''}else{S.form.xpn=d.pn;S.form.xloc=''}render()},
+  pickFrom(d){S.form.xloc=d.loc;xLive()},
+  pickTo(d){S.form.xto=d.loc;const e=$('#x-to');if(e)e.value=d.loc;xLive()},
+  asmPick(d){S.asm=asmNew();S.asm.out=d.pn;asmFillOut(S.asm);render()},
+  asmLoc(d){if(S.asm)S.asm.loc=d.loc;render()},
+  askNo(){S.ask=null;render()},
+  askYes(){const a=S.ask;S.ask=null;if(!a)return;S.askOK=a.pn;render();A[a.act]()},
+});
 
 /* @@TXCORE-BEGIN ---------- Phase 3 庫存交易核心 ----------
    每一次庫存變動 = 一個 Firestore 交易，一次寫入：庫存、帳本（只增不改）、異動紀錄、請求編號（防重複送出）。
@@ -2666,7 +2719,7 @@ function renderXo(){
   else if(S.qrs){kind='qrs';key='qrs'+(S.qrs.mode||'')+'|'+(S.qrs.miss||'');html=qrsHtml()}
   if(!kind){if(el.dataset.k){qrStop();el.hidden=true;el.innerHTML='';el.dataset.k='';el.style.background=''}return}
   el.style.background=(kind==='login'||kind==='blocked')?'var(--bg)':'';
-  el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;if(kind==='asm')asmLive();
+  el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;
   const f=el.querySelector('#pin-in,#bk-to');if(f)setTimeout(()=>f.focus(),50);
 }
 
@@ -2752,7 +2805,7 @@ async function visRun(file){
   try{
     const qty=new Map();S.stock.forEach(s=>qty.set(s.pn,(qty.get(s.pn)||0)+(+s.qty||0)));
     const refs=S.items.filter(i=>i.ph).sort((a,b)=>((qty.get(b.pn)||0)>0)-((qty.get(a.pn)||0)>0)).slice(0,VIS_MAX);
-    if(!refs.length){if(S.vis===v)visSet({status:'err',msg:'主檔還沒有任何料號照片。先到主檔替料號加照片，才能用外觀比對。'});return}
+    if(!refs.length){if(S.vis===v)visSet({status:'err',msg:'還沒有任何料號有照片。先到「物料」替料號加照片，才能用外觀比對。'});return}
     const blobs=[];const used=[];
     for(const it of refs){const d=await getPh(sid(it.pn));if(!d)continue;try{blobs.push(await (await fetch(d)).blob());used.push(it)}catch{}}
     if(!used.length){visSet({status:'err',msg:'讀不到料號照片，請稍後再試。'});return}
@@ -2981,8 +3034,12 @@ Object.assign(A,{
     for(const c of bcs){const o=bcOwner(c,i.id);if(o){toast(`條碼 ${c} 已經綁在 ${o.pn}，一個條碼只能對應一個料號`,'bad');return}}
     const np=norm(S.form.einew||''),bom=bomClean(S.form.eibom,np||i.pn,i.pn);if(!bom)return;
     const bc=bcs.join(', '),merged=!!np&&np!==i.pn&&!!itemOf(np);
+    /* 改料號時，別的 BOM 用到它的也要跟著改，不然會指到不存在的料號 */
+    const refs=np&&np!==i.pn?S.items.filter(x=>x.id!==i.id&&x.pn!==np&&bomOf(x).some(b=>b.pn===i.pn)).map(x=>{const m=new Map();bomOf(x).forEach(b=>{const k=b.pn===i.pn?np:b.pn;m.set(k,(m.get(k)||0)+ +b.qty)});return {id:x.id,bom:[...m].map(([pn,qty])=>({pn,qty}))}}):[];
     await _s.call(A,d);
-    if(S.editItem||merged)return;
+    if(S.editItem)return;
+    if(refs.length)await w(async()=>{for(const r of refs)await db.doc('items/'+r.id).update({bom:r.bom})});
+    if(merged)return;
     const id=np&&np!==i.pn?sid(np):d.id;
     await w(()=>db.doc('items/'+id).update({barcode:bc,bom}));
   };

@@ -1,0 +1,39 @@
+name: Android compile check
+# 只檢查 Android 端的程式編不編得過，不打包 APK，也不用簽章鑰匙。
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'warehouse-apk/android/**'
+      - 'warehouse-apk/package.json'
+      - '.github/workflows/android-check.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.2.1
+      - run: npm install
+        working-directory: warehouse-apk
+      - run: npx cap sync android
+        working-directory: warehouse-apk
+      - name: Compile Java and merge manifest and dependencies (no APK)
+        working-directory: warehouse-apk/android
+        run: gradle :app:compileDebugJavaWithJavac :app:processDebugMainManifest :app:checkDebugDuplicateClasses --stacktrace
