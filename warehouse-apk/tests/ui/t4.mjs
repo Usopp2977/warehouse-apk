@@ -102,7 +102,7 @@ await A(p,'tab',{tab:'setup'});await W(p);await act(p,'qrParts');await W(p);t('�
 await A(p,'editItem',{id:'AX-100'});await p.evaluate(()=>{S.form.einew='AX-200'});await A(p,'saveItem',{id:'AX-100'});await W(p,500);
 t('改料號',await p.evaluate(()=>S.items.some(i=>i.pn==='AX-200'&&i.was?.includes('AX-100'))&&!S.items.some(i=>i.pn==='AX-100')),await p.evaluate(()=>S.items.map(i=>[i.pn,i.was])));
 await scan('any','whs:P:AX-100');t('舊標籤找到新料號',await p.evaluate(()=>S.form.q==='AX-200')&&/已改成 AX-200/.test(await txt(p,'#toast')),await txt(p,'#toast'));
-await A(p,'tab',{tab:'items'});const id2=await p.evaluate(()=>S.items.find(i=>i.pn==='AX-200').id);await A(p,'editItem',{id:id2});await p.evaluate(()=>{S.form.einew='BRG-6204'});await A(p,'saveItem',{id:id2});await W(p,200);await A(p,'saveItem',{id:id2});await W(p,500);
+await A(p,'tab',{tab:'items'});const id2=await p.evaluate(()=>S.items.find(i=>i.pn==='AX-200').id);await A(p,'editItem',{id:id2});await p.evaluate(()=>{S.form.einew='BRG-6204'});await A(p,'saveItem',{id:id2});await W(p,600);await act(p,'askYes');await W(p,500);
 await scan('any','whs:P:AX-100');t('合併後最早的標籤也行',await p.evaluate(()=>S.form.q==='BRG-6204'),await p.evaluate(()=>S.items.map(i=>[i.pn,i.was])));
 t('errs3',!p.errs.length,p.errs);
 {const s=seed();for(let i=0;i<120;i++)s['items/N'+i]={pn:'N-'+i,name:'零件'+i,type:'原物料'};const q=await open(s,{native:1,init:NAT});await A(q,'qrParts');await W(q,300);t('大量預覽 30 張',await q.evaluate(()=>document.querySelectorAll('#xo .qrl').length===30&&!document.querySelector('[data-act="qrPng"]')));await act(q,'qrPrint');await W(q,300);t('列印全部',await q.evaluate(()=>(window.__print.at(-1).html.match(/class="qrl"/g)||[]).length===124))}

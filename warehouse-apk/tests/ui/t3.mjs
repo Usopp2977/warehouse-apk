@@ -24,7 +24,7 @@ await p.evaluate(()=>A.goVerify({loc:'RM-A01-1'}));await W(p);await act(p,'bulkO
 await p.evaluate(()=>A.tab({tab:'move',mt:'in'}));await W(p);t('moves here',/近期異動/.test(await txt(p)));await p.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));await act(p,'delAllMoves');await W(p);t('clear needs 2nd tap',await p.evaluate(()=>S.moves.length>0&&S.confirm==='mall'));
 t('fold stays open',await p.evaluate(()=>!!document.querySelector('[data-fold="mvclr"][open]')));
 // 停用、刪除、重新啟用
-await p.evaluate(()=>A.editItem({id:'FG-1'}));await W(p);await p.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));await act(p,'itemOff');await W(p,150);if(await p.evaluate(()=>!!S.editItem))await act(p,'itemOff');await W(p,400);t('off',await p.evaluate(()=>isOff(itemOf('FG-1'))));
+await p.evaluate(()=>A.editItem({id:'FG-1'}));await W(p);await p.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));await act(p,'itemOff');await W(p,1100);if(await p.evaluate(()=>!!S.editItem))await act(p,'itemOff');await W(p,400);t('off',await p.evaluate(()=>isOff(itemOf('FG-1'))));
 await p.evaluate(()=>A.tab({tab:'items'}));await W(p);await act(p,'toggleOff');await W(p);t('show off',/FG-1/.test(await txt(p)));
 // 窄螢幕不破版
 for(const w of [320,360]){await p.setViewportSize({width:w,height:700});for(const n of ['find','move','count','items','setup']){await p.click(`#tabs [data-tab="${n}"]`);await W(p,60);const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);t(`overflow ${w} ${n}`,o<=0,o)}

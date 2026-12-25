@@ -41,7 +41,7 @@ await p.fill('#s-nm','新件');await p.fill('#s-qty','7');await p.fill('#s-loc',
 v=await txt(p,'#xo');t('ask',/主檔沒有這個料號，要新增嗎？/.test(v)&&/ZZ-9/.test(v),v);
 t('nothing yet',await p.evaluate(()=>!S.items.some(i=>i.pn==='ZZ-9')&&!S.locs.some(l=>l.code==='NEW-1')));
 await act(p,'askNo');await W(p);t('ask no',await p.evaluate(()=>!S.items.some(i=>i.pn==='ZZ-9'))&&await p.inputValue('#s-qty')==='7');
-await act(p,'store');await W(p);await act(p,'askYes');await W(p,400);
+await act(p,'store');await W(p,600);await act(p,'askYes');await W(p,400);
 t('ask yes',await st(p,'ZZ-9','NEW-1')===7&&await p.evaluate(()=>S.items.some(i=>i.pn==='ZZ-9'&&i.name==='新件')));
 t('one-shot ok flag',await p.evaluate(()=>!S.askOK));
 // off part
@@ -49,7 +49,7 @@ await act(p,'doneClose');await W(p);await p.fill('#s-pn','OLD-1');await p.fill('
 t('off blocked',await st(p,'OLD-1','FG-01')===undefined);
 // no part no.
 await p.fill('#s-pn','');await p.fill('#s-nm','藍色小零件');await p.fill('#s-qty','2');await act(p,'store');await W(p,300);
-t('noPn ask',/沒有料號/.test(await txt(p,'#xo')));await act(p,'askYes');await W(p,400);t('noPn stored',await p.evaluate(()=>S.items.some(i=>i.name==='藍色小零件')));
+t('noPn ask',/沒有料號/.test(await txt(p,'#xo')));await W(p,600);await act(p,'askYes');await W(p,400);t('noPn stored',await p.evaluate(()=>S.items.some(i=>i.name==='藍色小零件')));
 // make with BOM
 await p.evaluate(()=>A.openAsm({pn:'SF-10'}));await W(p);
 await p.fill('#as-qty','2');await W(p,150);
@@ -64,7 +64,7 @@ v=await txt(p);const rowIn=await p.$('[id^="ar-0-pn"]');t('manual rows',!!rowIn,
 if(rowIn){await p.fill('#as-name','新產品').catch(()=>{});await p.fill('#ar-0-pn','AX-100');await p.press('#ar-0-pn','Tab');await W(p,150);
  const L=await p.$('#ar-0-loc');if(L){const tag=await L.evaluate(e=>e.tagName);if(tag==='SELECT')await p.selectOption('#ar-0-loc','RM-A01-1');else await p.fill('#ar-0-loc','RM-A01-1')}
  await p.fill('#as-loc','FG-01');await act(p,'asmGo');await W(p,300);t('make asks',/要新增嗎/.test(await txt(p,'#xo')),await txt(p,'#xo')+'|'+await txt(p,'#toast'));
- if(await p.$('[data-act="askYes"]')){await act(p,'askYes');await W(p,500);t('make new',await st(p,'NEWP-1','FG-01')===1&&await p.evaluate(()=>totOf('AX-100')===16))}}
+ if(await p.$('[data-act="askYes"]')){await W(p,600);await act(p,'askYes');await W(p,500);t('make new',await st(p,'NEWP-1','FG-01')===1&&await p.evaluate(()=>totOf('AX-100')===16))}}
 // BOM 出庫
 await p.evaluate(()=>A.openMove({pn:'SF-10',t:'out',bom:1}));await W(p);await p.fill('#x-qty','1');await W(p,150);await act(p,'submitMove');await W(p,500);
 t('bom out',await p.evaluate(()=>totOf('AX-100')===15&&totOf('SF-10')===2)&&/BOM 出庫完成/.test(await txt(p)),await txt(p));

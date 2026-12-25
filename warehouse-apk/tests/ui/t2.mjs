@@ -59,17 +59,17 @@ t('scan asks',await p.evaluate(()=>!!S.aiAsk)&&!reqs.length);await act(p,'aiYes'
 t('web scan result',reqs.length===1&&/AX-100/.test(await p.evaluate(()=>JSON.stringify(S.scan&&S.scan.cands))));
 t('errs',!p.errs.length,p.errs);
 /* ---- 角色 ---- */
-for(const role of ['admin','warehouse','viewer']){
+for(const role of ['admin','warehouse','viewer']){const ro=role==='viewer';
  p=await open(seed());await p.evaluate(r=>{S.me={name:'測試',role:r};render()},role);await W(p);
  for(const n of ['find','move','count','items','setup']){await p.click(`#tabs [data-tab="${n}"]`);await W(p,40)}
  await act(p,'openSet','[data-v="members"]');await W(p);t(role+' members',(await txt(p)).length>10&&!/undefined/.test(await txt(p)),await txt(p));
- await p.evaluate(()=>A.openMove({pn:'BRG-6204',t:'out',loc:'RM-A01-1'}));await W(p);await p.fill('#x-qty','1');await W(p,100);await act(p,'submitMove').catch(()=>{});await W(p,400);
+ await p.evaluate(()=>A.openMove({pn:'BRG-6204',t:'out',loc:'RM-A01-1'}));await W(p);if(ro){t('viewer 沒有出庫表單',!(await p.isVisible('#x-qty'))&&/唯讀帳號/.test(await txt(p)));await p.evaluate(()=>{S.form.xqty='1';run('submitMove',{},null)})}else{await p.fill('#x-qty','1');await W(p,100);await act(p,'submitMove')}await W(p,400);
  t(role+' out',(await p.evaluate(()=>totOf('BRG-6204')))===(role==='viewer'?156:155));
- await p.evaluate(()=>{A.openMove({t:'in'})});await W(p);await p.fill('#s-pn','V-1');await W(p,60);await p.fill('#s-nm','v');await p.fill('#s-qty','1');await p.fill('#s-loc','FG-01');await act(p,'store');await W(p,300);
- if(role==='viewer')t('viewer no ask',await p.evaluate(()=>!S.ask&&!itemOf('V-1')));else{await act(p,'askYes');await W(p,400);t(role+' in',await p.evaluate(()=>totOf('V-1')===1))}
- await p.evaluate(()=>A.editItem({id:'AX-100'}));await W(p);await p.fill('#ei-name','改名');await act(p,'saveItem');await W(p,400);t(role+' edit',(await p.evaluate(()=>itemOf('AX-100').name==='改名'))===(role!=='viewer'));
+ await p.evaluate(()=>{A.openMove({t:'in'})});await W(p);if(ro){t('viewer 沒有入庫表單',!(await p.isVisible('#s-pn')));await p.evaluate(()=>run('store',{},null))}else{await p.fill('#s-pn','V-1');await W(p,60);await p.fill('#s-nm','v');await p.fill('#s-qty','1');await p.fill('#s-loc','FG-01');await act(p,'store');await W(p,300);}
+ if(role==='viewer')t('viewer no ask',await p.evaluate(()=>!S.ask&&!itemOf('V-1')));else{await W(p,600);await act(p,'askYes');await W(p,400);t(role+' in',await p.evaluate(()=>totOf('V-1')===1))}
+ await p.evaluate(()=>A.editItem({id:'AX-100'}));await W(p);if(ro){t('viewer 沒有儲存按鈕',!(await p.isVisible('[data-act="saveItem"]')));await p.evaluate(()=>{S.form.einame='改名';run('saveItem',{id:'AX-100'},null)})}else{await p.fill('#ei-name','改名');await act(p,'saveItem');}await W(p,400);t(role+' edit',(await p.evaluate(()=>itemOf('AX-100').name==='改名'))===(role!=='viewer'));
  await p.evaluate(()=>A.editItem({id:'BRG-6204'}));await W(p);await p.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));
- const del='[data-act="delItem"]';t(role+' del in edit',!!(await p.$(del)));if(await p.$(del)){await p.click(del);await W(p,100);if(await p.$(del))await p.click(del);await W(p,500);t(role+' del gate',(await p.evaluate(()=>!itemOf('BRG-6204')))===(role==='admin'))}
+ const del='[data-act="delItem"]';t(role+' del in edit',!!(await p.$(del)));if(ro)t('viewer 沒有刪除按鈕',!(await p.isVisible(del)));else if(await p.$(del)){await p.click(del);await W(p,600);if(await p.$('[data-act="askYes"]'))await p.click('[data-act="askYes"]');await W(p,500);t(role+' del gate',(await p.evaluate(()=>!itemOf('BRG-6204')))===(role==='admin'))}
  t(role+' errs',!p.errs.length,p.errs);
 }
 /* ---- 第一次使用 → 核准 ---- */
