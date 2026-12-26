@@ -180,6 +180,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 details.more.flat{margin-top:0;border-top:0;padding-top:0}
 details.more{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
 textarea.plain{font-family:var(--sans);font-size:15px}
+.lotc{margin-top:8px}.lotq{margin-top:8px;gap:10px;align-items:center}.lotq label{margin:0;min-width:0;overflow-wrap:anywhere}.lotq input{width:110px;flex:none}.mvb{display:flex;flex-direction:column;gap:6px}.chip .mono{overflow-wrap:anywhere;text-align:left}#x-whyw[hidden]{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;display:flex;gap:8px;align-items:center;cursor:pointer;min-height:42px}
 .chip .mono{font-weight:600;font-size:13px}.chip .small{color:var(--warn)}
@@ -356,7 +357,7 @@ function uRead(it,b,p,e){
   const t=uSay(o);return {ok:true,n,any,typed:t&&n<=QMAX?`${t}（${L.filter(([k])=>o[k]).map(([,m,r])=>`1 ${m}＝${fmt(r)} 個`).join('、')}）`:''};
 }
 /* 表單：前綴 → [數量欄位, 料號欄位] */
-const UK={s:['sqty','spn'],x:['xqty','xpn'],f:['qty','pn']};
+const UK={r:['rqty','rpn'],s:['sqty','spn'],x:['xqty','xpn'],f:['qty','pn']};
 const uIt=p=>S.items.find(i=>i.pn===norm(S.form[UK[p][1]]));
 const uForm=p=>{const q=UK[p][0],f=S.form;return uRead(uIt(p),f[q+'_b'],f[q+'_p'],f[q])};
 const uCells=(it,cell)=>`<span class="ubx">${uList(it).map(cell).join('')}</span>`;
@@ -469,6 +470,7 @@ async function exportAll(){
   try{
     const out={app:'warehouse',v:1,at:Date.now(),data:{}};
     for(const c of DCOLS){const sn=await db.collection(c).get();out.data[c]=sn.docs.map(d=>({id:d.id,d:d.data()})).filter(x=>c!=='stock'||(+x.d.qty||0)>0)}
+    lotExport(out,(await db.collection('meta').get()).docs.map(d=>({id:d.id,d:d.data()})));
     const m=await db.doc('meta/state').get();out.meta=m.exists?m.data():null;
     S.dataBusy='';saveFile('倉管資料備份-'+fstamp()+'.json',JSON.stringify(out),'application/json');
   }catch(e){S.dataBusy='';S.dataMsg={t:'bad',m:'匯出失敗，請再試一次。'};render()}
@@ -603,7 +605,7 @@ function syncCard(){
     </details></section>`;
 }
 let db=null;
-const S={items:[],locs:[],counts:[],stock:[],moves:[],meta:{opened:false},tab:'find',recent:[],plans:[],tool:'select',zoom:1,form:{},seg:'items',stockBy:'pn',mtype:'in',sheet:false,confirm:null,busy:false,prog:'',loaded:{},slow:false,err:''};
+const S={lots:new Map(),items:[],locs:[],counts:[],stock:[],moves:[],meta:{opened:false},tab:'find',recent:[],plans:[],tool:'select',zoom:1,form:{},seg:'items',stockBy:'pn',mtype:'in',sheet:false,confirm:null,busy:false,prog:'',loaded:{},slow:false,err:''};
 try{S.form.who=localStorage.getItem('who')||''}catch{}
 try{S.recent=JSON.parse(localStorage.getItem('recentQ')||'[]').slice(0,6)}catch{S.recent=[]}
 const who=()=>S.me?S.me.name:((S.form.who||'').trim()||'未署名');
@@ -711,11 +713,12 @@ function age(ms){const d=Math.floor((Date.now()-ms)/864e5);return d<1?'今天':d
 function stockRow(s,itemBy,mode){
   const v=verInfo(s),it=itemBy.get(s.pn),cls=v.ok?'st-ok':'st-warn';
   const ag=s.since?`<span class="muted">・放 ${age(s.since)}</span>`:'';
+  const lt=lotLine(s,it);
   const left=mode==='loc'
-    ?`<span class="grow"><span class="pn">${esc(s.pn)}</span><br><span class="small muted">${esc(it?.name||'')}</span><br><span class="small ${cls}">${v.t}</span><span class="small">${ag}</span></span>`
+    ?`<span class="grow"><span class="pn">${esc(s.pn)}</span><br><span class="small muted">${esc(it?.name||'')}</span><br><span class="small ${cls}">${v.t}</span><span class="small">${ag}</span>${lt}</span>`
     :mode==='both'
-    ?`<span class="loc">${esc(s.loc)}</span><span class="grow"><span class="pn">${esc(s.pn)}</span><br><span class="small muted">${esc(it?.name||'')}</span><br><span class="small ${cls}">${v.t}</span><span class="small">${ag}</span>${pathHtml(s.loc)?'<br>'+pathHtml(s.loc):''}</span>`
-    :`<span class="loc">${esc(s.loc)}</span><span class="grow small"><span class="${cls}">${v.t}</span>${ag}${pathHtml(s.loc)?'<br>'+pathHtml(s.loc):''}</span>`;
+    ?`<span class="loc">${esc(s.loc)}</span><span class="grow"><span class="pn">${esc(s.pn)}</span><br><span class="small muted">${esc(it?.name||'')}</span><br><span class="small ${cls}">${v.t}</span><span class="small">${ag}</span>${lt}${pathHtml(s.loc)?'<br>'+pathHtml(s.loc):''}</span>`
+    :`<span class="loc">${esc(s.loc)}</span><span class="grow small"><span class="${cls}">${v.t}</span>${ag}${lt}${pathHtml(s.loc)?'<br>'+pathHtml(s.loc):''}</span>`;
   return `<button class="lrow" data-act="openCheck" data-pn="${esc(s.pn)}" data-loc="${esc(s.loc)}">${left}<span class="q">${fmt(s.qty)}${uSub(it,s.qty)}</span></button>`;
 }
 const stamp=()=>{const d=new Date();return `${d.getMonth()+1}/${d.getDate()} ${hhmm(d.getTime())}`};
@@ -785,17 +788,22 @@ const GUIDE=[
   b:['輸入料號、品名、敘述、儲位或廠商，料號只打後四碼也行','搜尋框旁邊的麥克風：按一下直接說，例如「軸承 6204」','找到後，卡片上直接按「入庫」「出庫」「移庫」','按「回覆主管」產生文字，可以複製或傳到 LINE','搜尋框空白時，會列出低庫存和太久沒核對的儲位']},
  {t:'想不起來怎麼找',tab:'find',go:'前往查找',
   b:['輸入廠商、委託人，或敘述裡的字，例如「王主任」「藍色」','「拍照找料號」：拍標籤上的字，找出主檔裡對得上的料號。手機 App 在手機裡讀字，照片不會送出去','「以圖找零件」：拍零件外觀，和主檔裡有照片的料號比對','「用描述找」：用整句話描述，AI 幫你猜'],
-  note:'以圖找零件、用描述找會用到 Google 的 Gemini，要先在「設定 → AI 辨識」填 key；第一次使用前會先問你。網頁版的拍照找料號也一樣。'},
+  note:'有開批號的料號，也可以直接搜尋批號。以圖找零件、用描述找會用到 Google 的 Gemini，要先在「設定 → AI 辨識」填 key；第一次使用前會先問你。網頁版的拍照找料號也一樣。'},
  {t:'異動：東西進出都在這裡',tab:'move',mt:'in',go:'前往異動',
   b:['入庫：填料號、數量、放哪裡。沒有料號可以留白，改填品名','主檔沒有的料號，會先問你要不要新增，打錯字不會多出一筆','出庫、移庫：選從哪個儲位拿，下面會先顯示做完剩多少','照片、廠商、委託人、敘述收在「更多資料」，需要再打開','最下面是「近期異動」，看得到誰在什麼時候做了什麼']},
+ {t:'出庫原因和退料',tab:'move',mt:'out',go:'前往出庫',
+  b:['出庫時選原因：領料、報廢、退貨給廠商或其他。選「其他」要寫說明','報廢會多問一次，先列出料號、數量和儲位，再按一次才扣','用 BOM 出庫或生產，會自動記成「生產用料」','領出去沒用完：在「近期異動」找到那筆出庫，按「退料」。可以分次退，不會超過當初領的','找不到原本那筆，按「退料（沒有原單）」；退回來是壞的，選「不良品，算報廢」','「每月用量」看每個原因用了多少，已經扣掉退回來的']},
  {t:'生產：零件做成半成品、成品',tab:'move',mt:'make',go:'前往生產',
   b:['在「異動」選「生產」，選要做的料號和數量','有設定 BOM 的料號會自動列出要扣哪些零件；沒有的話可以自己選零件','半成品可以先做好放著，做成品時直接扣','零件不夠時會擋下來，不會扣成負數'],
-  note:'BOM 就是「做一個要用哪些零件」的清單，像食譜一樣。在新增或編輯料號時填。'},
+  note:'開工前可以先按「缺料試算」，看缺什麼、要跟哪家廠商叫多少，不會扣庫存。BOM 就是「做一個要用哪些零件」的清單，像食譜一樣。在新增或編輯料號時填。'},
  {t:'盤點：到現場核對數量',tab:'count',go:'前往盤點',
   vis:`<div class="mock"><div class="row"><span class="loc">RM-A01-1</span><span class="grow small muted">系統數量</span><span class="q">120</span></div><div class="row"><span class="pill ok" style="padding:6px 14px;font-size:14px">正確</span><span class="small muted">或輸入實際數量後更正</span></div></div>`,
   b:['選儲位，或掃櫃子上的 QR 標籤','逐筆按「正確」，或一次按「全部正確」','數量不同按「更正」，輸入實際數量，按兩次確認，避免誤觸','上方進度條顯示今天核對了多少','更正會留下紀錄：前後數量和是誰改的']},
  {t:'物料：料號資料和 BOM',tab:'items',go:'前往物料',
   b:['「＋ 新增料號」只要填料號、品名、類別，其他收在「更多資料」','半成品、成品可以在同一頁填 BOM','已經有的料號按「編輯」修改；沒設 BOM 的會出現「設定 BOM」','「QR 標籤」：每個料號都有，貼在盒子上，用「掃碼」一掃就找到','停用、改料號、淘汰移除都在編輯頁最下面']},
+ {t:'批號：查每一批去了哪裡',tab:'items',go:'前往物料',
+  b:['在新增或編輯料號時，選「要記批號」。每個料號自己決定要不要','入庫時填批號，留空會用日期自動編，例如 261226-01','出庫先扣最早的那批，也可以改選別批，或一次分幾批拿','生產會記下零件用了哪幾批，做好的成品也有自己的批號','在「查找」輸入批號，看得到剩幾個、在哪裡、什麼時候出去、做進哪個成品'],
+  note:'打開批號時，現有庫存會標成「舊批」，更早的來源查不到。盤點還是一個儲位填一個總數。'},
  {t:'平面圖',tab:'setup',set:'plan',go:'前往平面圖',
   b:['到「設定 → 平面圖」，可以上傳現有圖（拍照或 CAD 圖片），AI 轉成草稿','也可以手動畫：儲位、區域、文字；加背景圖後照著描','平常是鎖定的，按「✎ 編輯」才能修改，改完按「完成編輯」','查找時按「平面圖」，所在儲位會用橘色標出'],
   note:'上傳辨識的結果是草稿，請對照背景圖調整。'},
@@ -891,14 +899,18 @@ V.find=()=>{
       ${it&&it.spec?`<div class="small" style="margin-top:6px"><span class="pill mute">規格</span> ${esc(it.spec)}</div>`:''}${it&&it.note?`<div class="note" style="margin-top:6px">${esc(it.note)}</div>`:''}
       ${rows.length?`<div style="margin-top:8px">${rows.map(x=>stockRow(x,itemBy,'pn')).join('')}</div>`:`<p class="small muted" style="margin-top:8px">目前沒有庫存。${it&&it.defLoc?'預設放在 '+esc(pathOf(it.defLoc)||it.defLoc)+'。':''}</p>`}
       <div class="acts"><button class="btn" data-act="openMove" data-pn="${esc(pn)}" data-in="1" ${isOff(it)?'disabled':''}>入庫</button><button class="btn" data-act="openMove" data-pn="${esc(pn)}" data-t="out" ${rows.length||(bomOf(it).length&&!isOff(it))?'':'disabled'}>出庫</button><button class="btn" data-act="openMove" data-pn="${esc(pn)}" data-t="transfer" ${rows.length?'':'disabled'}>移庫</button></div>
-      <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="reply" data-pn="${esc(pn)}">回覆主管</button>${rows.length&&S.plans.length?`<button class="btn sm" data-act="mapPart" data-pn="${esc(pn)}">平面圖</button>`:''}${bomOf(it).length&&!isOff(it)?`<button class="btn sm" data-act="openAsm" data-pn="${esc(pn)}">生產入庫</button>`:''}${noBom(it)?`<button class="btn sm" data-act="editItem" data-id="${esc(it.id)}" data-b="1">設定 BOM</button>`:''}${it?`<button class="btn sm" data-act="editItem" data-id="${esc(it.id)}">編輯</button><button class="btn sm" data-act="qrPart" data-pn="${esc(pn)}">QR 標籤</button>`:''}</div></section>`;
+      <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="reply" data-pn="${esc(pn)}">回覆主管</button>${rows.length&&S.plans.length?`<button class="btn sm" data-act="mapPart" data-pn="${esc(pn)}">平面圖</button>`:''}${bomOf(it).length&&!isOff(it)?`<button class="btn sm" data-act="openAsm" data-pn="${esc(pn)}">生產入庫</button>`:''}${bomOf(it).length&&!isOff(it)?`<button class="btn sm" data-act="trOpen" data-pn="${esc(pn)}">缺料試算</button>`:''}${noBom(it)?`<button class="btn sm" data-act="editItem" data-id="${esc(it.id)}" data-b="1">設定 BOM</button>`:''}${it?`<button class="btn sm" data-act="editItem" data-id="${esc(it.id)}">編輯</button><button class="btn sm" data-act="qrPart" data-pn="${esc(pn)}">QR 標籤</button>`:''}</div></section>`;
   };
   const locCard=c=>{
     const rows=(byLoc.get(c)||[]).sort((a,b)=>a.pn.localeCompare(b.pn));
     return `<section class="card"><div class="stockhead"><span class="loc">${esc(c)}</span><span class="small muted">${esc(ctx().locBy.get(c)?.zone||'')}</span>${rows.length?'':'<span class="pill mute right">空儲位</span>'}</div>${rows.length?`<div style="margin-top:8px">${rows.map(x=>stockRow(x,itemBy,'loc')).join('')}</div>`:''}<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="reply" data-loc="${esc(c)}">回覆主管</button>${S.plans.length?`<button class="btn sm" data-act="mapLoc" data-loc="${esc(c)}">平面圖</button>`:''}${rows.length?`<button class="btn sm" data-act="goVerify" data-loc="${esc(c)}">去核對</button>`:''}</div></section>`;
   };
-  const out=supHit.map(supCard).join('')+parts.map(partCard).join('')+locs.map(locCard).join('');
-  return sb+head+aiCard()+(out||`<div class="card empty"><b>找不到「${esc(q)}」</b>試試只打料號後四碼。${S.canAsk?'也可以按上面的「用描述找」。':''}</div>`);
+  /* 批號：還有庫存的直接列出來；用完的按「查紀錄」去翻 */
+  const lotHit=new Map();if(q.length>=2&&S.items.some(lotOn))S.stock.forEach(x=>{if(lotOn(itemBy.get(x.pn)))lotsAt(x.pn,x.loc,+x.qty).forEach(y=>{if(m(squash(y.n))){const k=x.pn+'|'+y.n;(lotHit.get(k)||lotHit.set(k,{pn:x.pn,n:y.n,at:[]}).get(k)).at.push([x.loc,y.q])}})});
+  const lotCard=o=>`<section class="card"><div class="stockhead"><span class="grow"><span class="small muted">批號</span><br><b class="mono" style="font-size:17px">${esc(o.n)}</b><br><span class="pn">${esc(o.pn)}</span> <span class="small muted">${esc((itemBy.get(o.pn)||{}).name||'')}</span></span><div class="tot">${fmt(o.at.reduce((a,x)=>a+x[1],0))}</div></div><div class="small" style="margin-top:6px">${o.at.map(([l,n])=>`<span class="loc">${esc(l)}</span> ${fmt(n)}`).join('、')}</div><div class="row" style="margin-top:10px">${lotBtn(o.pn,o.n,'看這批的來去')}</div></section>`;
+  const lotAsk=S.items.some(lotOn)&&lotName(q).length>=2&&!itemOf(norm(q))&&!S.locs.some(l=>l.code===norm(q))?`<button class="btn" style="width:100%;margin-top:4px" data-act="lotHist" data-pn="" data-n="${esc(lotName(q))}">查批號「${esc(lotName(q))}」的紀錄（用完的也查得到）</button>`:'';
+  const out=[...lotHit.values()].slice(0,8).map(lotCard).join('')+supHit.map(supCard).join('')+parts.map(partCard).join('')+locs.map(locCard).join('');
+  return sb+head+aiCard()+(out?out+lotAsk:lotAsk+`<div class="card empty"><b>找不到「${esc(q)}」</b>試試只打料號後四碼。${S.canAsk?'也可以按上面的「用描述找」。':''}</div>`);
 };
 
 /* ---------- floor plan ---------- */
@@ -1167,6 +1179,7 @@ function sHint(){
   if(loc&&!locBy.has(loc)){b.className='hint warn';b.textContent='這個儲位還沒建立，入庫時會先問你要不要新增。'}
   else if(loc){const cur=+(S.stock.find(x=>x.pn===pn&&x.loc===loc)||{}).qty||0,n=S.stock.filter(x=>x.loc===loc).length,pp=pathOf(loc);b.className='hint';b.textContent=(q?`${loc}　${fmt(cur)} → ${fmt(cur+q)}。`:'')+(pp!==loc?'位置：'+pp+'。':'')+(n?`這裡已放了 ${n} 種零件。`:'空儲位。')}
   else{b.className='hint';b.textContent=''}
+  const lw=$('#s-lotw');if(lw){const h=lotOn(it)?lotInHtml('s-lot',it,S.form.slot,'data-k="slot"','inLot'):'',k=h.replace(/ value="[^"]*"/g,'');if(lw.dataset.h!==k){lw.dataset.h=k;lw.innerHTML=h}}
 }
 function shrink(file,max=640,q=.72){
   return new Promise((res,rej)=>{
@@ -1224,11 +1237,8 @@ const verifyHtml=()=>{
   return prog+pick+list;
 };
 function movesCard(){
-  if(!S.moves.length)return '';
-  const L={in:'入庫',out:'出庫',transfer:'移庫',adjust:'更正'},K={in:'ok',out:'bad',transfer:'warn',adjust:'warn'};
-  return `<section class="card"><div class="title" style="margin:0">近期異動</div>${mvChips()}<div class="list" style="margin-top:8px">${mvList().map(m=>{
-    const adj=m.type==='adjust',diff=adj?m.qty-m.from:m.qty;
-    return `<div class="item"><div class="t"><div class="row"><span class="pill ${K[m.type]||'mute'}">${L[m.type]||esc(m.type)}</span><span class="pn">${esc(m.pn)}</span></div><span class="small muted">${esc(m.loc)}${m.type==='transfer'?' → '+esc(m.to):''}${adj?'・'+fmt(m.from)+' → '+fmt(m.qty):''}${m.qin?'・填 '+esc(m.qin):''}${m.memo?'・'+esc(m.memo):''}・${esc(m.by||'')}・${when(m.at)}</span></div><span class="qty">${adj?(diff>0?'+':'−')+fmt(Math.abs(diff)):(m.type==='out'?'−':m.type==='in'?'+':'')+fmt(m.qty)}</span><button class="btn sm ${S.confirm==='m'+m.id?'armed':''}" data-act="delMove" data-id="${esc(m.id)}">${S.confirm==='m'+m.id?'確定':'刪除'}</button></div>`}).join('')}</div>${fold('mvclr','清理紀錄',`<p class="small muted" style="margin:6px 0">只清掉這份清單，庫存數量不會變。</p><button class="btn danger ${S.confirm==='mall'?'armed':''}" data-act="delAllMoves">${S.confirm==='mall'?'確定，全部清除':'清除全部異動紀錄'}</button>`)}</section>`;
+  const L=mvList();
+  return `<section class="card"><div class="title" style="margin:0">近期異動</div><div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm grow" data-act="monOpen">每月用量</button><button class="btn sm grow" data-act="retOpen">退料（沒有原單）</button></div>${!S.moves.length?'<p class="small muted" style="margin:10px 0 0">還沒有異動紀錄。</p></section>':`${mvChips()}<div class="list" style="margin-top:8px">${L.map(m=>mvRow(m)).join('')||'<p class="small muted">最近 200 筆裡沒有這一種。</p>'}</div>${fold('mvclr','清理紀錄',`<p class="small muted" style="margin:6px 0">只清掉這份清單，庫存數量不會變。</p><button class="btn danger ${S.confirm==='mall'?'armed':''}" data-act="delAllMoves">${S.confirm==='mall'?'確定，全部清除':'清除全部異動紀錄'}</button>`)}</section>`}`;
 }
 function renderCheck(){
   const el=$('#check'),c=S.chk;
@@ -1331,6 +1341,7 @@ const mapBtn=(t,all)=>S.plans.length?`<button class="btn sm" style="margin-top:8
 const MT={in:'入庫',out:'出庫',transfer:'移庫',make:'生產'};
 V.move=()=>{
   const t=MT[S.mtype]?S.mtype:(S.mtype='in');
+  if(S.trOn&&S.tr){setTimeout(trLive,0);return trPage()}
   return doneCard()+`<section class="card"><div class="seg" style="margin-bottom:12px">${Object.entries(MT).map(([k,n])=>`<button class="${t===k?'on':''}" data-act="mtype" data-v="${k}">${n}</button>`).join('')}</div>${t==='in'?inHtml():t==='make'?makeHtml():outHtml(t)}</section>`+movesCard();
 };
 function doneCard(){
@@ -1353,6 +1364,7 @@ function inHtml(){
     <label for="s-type">類別</label><select id="s-type" data-k="stype">${TYPES.map(t=>`<option ${(f.stype||'原物料')===t?'selected':''}>${t}</option>`).join('')}</select></div>
     <label for="s-qty">數量</label>
     ${uField('s','data-sh="1"')}
+    <div id="s-lotw"></div>
     <label for="s-loc">放到哪個儲位</label>
     <input id="s-loc" type="text" data-k="sloc" data-sh="1" data-dl="dl-loc" autocomplete="off" autocapitalize="characters" placeholder="輸入，或點下面的" value="${esc(f.sloc)}">
     <div id="s-chips">${locPick(pn,'pickStoreLoc',f.sloc,'',f.stype)}</div>
@@ -1370,10 +1382,12 @@ function outHtml(t){
     <div class="hint" id="x-phint"></div>
     <label for="x-qty">數量</label>${uField('x','')}
     <div id="xbom"></div>
+    ${t==='out'?whyHtml():''}
     <div id="x-locw"></div>
+    <div id="x-lotw"></div>
     ${t==='transfer'?`<label for="x-to">移到哪個儲位</label><input id="x-to" type="text" data-k="xto" data-dl="dl-loc2" autocomplete="off" autocapitalize="characters" placeholder="輸入，或點下面的" value="${esc(f.xto)}"><div id="x-chips"></div>${mapBtn('xto',1)}`:''}
     <div class="hint" id="x-prev"></div>
-    <label for="x-memo">${t==='out'?'領取人、用途（選填）':'備註（選填）'}</label><input id="x-memo" type="text" data-k="xmemo" autocomplete="off" value="${esc(f.xmemo)}">
+    <label for="x-memo" id="x-memol">${memoLbl(t)}</label><input id="x-memo" type="text" data-k="xmemo" autocomplete="off" value="${esc(f.xmemo)}">
     <div class="hint" id="xhint" role="alert"></div>
     <button class="btn primary big" data-act="submitMove">確認${MT[t]}</button>
     ${t==='transfer'?`<button class="btn" style="width:100%;margin-top:10px" data-act="bulkOpen">整個儲位一次搬走</button>`:''}
@@ -1390,6 +1404,7 @@ function xLive(){
   const on=xbomOn(),lw=$('#x-locw');
   if(lw)lw.innerHTML=on||!it?'':`<label style="display:block;margin-top:14px">從哪個儲位拿</label>${rows.length?`<div class="chips">${rows.map(r=>`<button class="chip ${r.loc===f.xloc?'on':''}" data-act="pickFrom" data-loc="${esc(r.loc)}"><span class="mono">${esc(r.loc)}</span><span class="small muted">有 ${fmt(r.qty)}${uPar(it,r.qty)}</span></button>`).join('')}</div>`:`<p class="small st-warn">這個料號目前沒有庫存。</p>`}`;
   const c=$('#x-chips');if(c)c.innerHTML=locPick(pn,'pickTo',f.xto,f.xloc);
+  whyLive();xlotLive();
   const p=$('#x-prev'),n=uForm('x').n,cur=+(rows.find(r=>r.loc===f.xloc)||{}).qty||0;
   if(p){
     p.className='hint';
@@ -1417,13 +1432,14 @@ function makeHtml(){
       <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" data-as0="save" ${a.save?'checked':''} style="width:auto"> ${bomOf(itemOf(norm(a.out))).length?'取代這個料號目前的 BOM':'記成這個料號的 BOM，下次自動帶入'}</label>`;
   }
   const ready=!(ex&&!bom&&!manual);
-  return `<label for="as-out">要做的半成品或成品</label><div class="row"><input id="as-out" type="text" data-as0="out" data-dl="dl-asmo" autocomplete="off" autocapitalize="characters" placeholder="輸入、掃碼或點下面" value="${esc(a.out)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="aout">掃碼</button></div>
+  return `<button class="btn" style="width:100%;margin-bottom:10px" data-act="trOpen">先算料夠不夠（缺料試算）</button><label for="as-out">要做的半成品或成品</label><div class="row"><input id="as-out" type="text" data-as0="out" data-dl="dl-asmo" autocomplete="off" autocapitalize="characters" placeholder="輸入、掃碼或點下面" value="${esc(a.out)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="aout">掃碼</button></div>
     ${pn||!picks.length?'':`<div class="chips" style="margin-top:8px">${picks.map(i=>`<button class="chip" data-act="asmPick" data-pn="${esc(i.pn)}"><span class="mono">${esc(i.pn)}</span><span class="small muted">${esc(i.type)}</span></button>`).join('')}</div>`}
     ${ex?`<div class="hint ok">${esc(ex.name||'（無品名）')}・現有 ${fmt(totOf(pn))}${bom?'　BOM：'+bomOf(ex).map(b=>esc(b.pn)+'×'+b.qty).join('、'):''}</div>`:`${pn?'<div class="hint warn">主檔沒有這個料號，完成時會先問你要不要新增。</div>':'<div class="hint">沒有料號可以空白，改填品名。</div>'}
     <label for="as-name">品名</label><input id="as-name" type="text" data-as0="name" autocomplete="off" value="${esc(a.name)}">
     <label for="as-type">類別</label><select id="as-type" data-as0="type">${['半成品','成品'].map(t=>`<option ${a.type===t?'selected':''}>${t}</option>`).join('')}</select>`}
     <label for="as-qty">做幾個</label><div class="row"><input id="as-qty" class="big" type="text" inputmode="numeric" data-as0="qty" autocomplete="off" value="${esc(a.qty)}"><span class="mono muted">PCS</span></div>
     ${body}
+    ${ready&&lotOn(ex)?lotInHtml('as-lot',ex,a.lot,'data-as0="lot"','asmLot'):''}
     ${ready?`<label for="as-loc">做好放哪裡</label><input id="as-loc" type="text" data-as0="loc" data-dl="dl-asml" autocomplete="off" autocapitalize="characters" placeholder="輸入，或點下面的" value="${esc(a.loc)}">${locPick(pn,'asmLoc',a.loc,'',ex?ex.type:a.type)}${mapBtn('asloc',1)}`:''}
     <p id="asm-msg" class="hint bad" role="alert">${esc(a.msg||'')}</p>
     <button class="btn primary big" data-act="asmGo" ${ready?'':'disabled'}>確認生產入庫</button>
@@ -1495,7 +1511,7 @@ function newItemPage(){
     <label for="m-pn">料號</label><input id="m-pn" type="text" data-k="mpn" data-next="m-name" autocapitalize="characters" autocomplete="off" placeholder="例 BRG-6305" value="${esc(f.mpn)}">
     <label for="m-name">品名</label><input id="m-name" type="text" data-k="mname" autocomplete="off" value="${esc(f.mname)}">
     ${typeSel('m-type','mtypeSel',t)}
-    ${uSet('m','m')}
+    ${uSet('m','m')}${lotSet('m')}
     ${t==='原物料'?'':bomEditor('mbom',norm(f.mpn))}
     ${fold('nmore',MORE_T,moreFields('m'))}
     <button class="btn primary big" style="margin-top:14px" data-act="addItem">新增</button>
@@ -1509,7 +1525,7 @@ function editItemPage(i){
   return pageHead('編輯料號','itemBack')+`<section class="card"><div class="row"><span class="pn grow" style="font-size:18px">${esc(i.pn)}</span>${isOff(i)?'<span class="pill warn">已停用</span>':''}<button class="btn sm" data-act="qrPart" data-pn="${esc(i.pn)}">QR 標籤</button></div>
     <label for="ei-name">品名</label><input id="ei-name" type="text" data-k="einame" autocomplete="off" value="${esc(f.einame)}">
     ${typeSel('ei-type','eityp',t)}
-    ${uSet('ei','ei')}
+    ${uSet('ei','ei')}${lotSet('ei')}
     ${t==='原物料'&&!(f.eibom||[]).length?'':bomEditor('eibom',i.pn)}
     ${fold('emore',MORE_T,moreFields('ei',i))}
     <div class="row" style="margin-top:14px"><button class="btn primary grow big" style="width:auto" data-act="saveItem" data-id="${esc(i.id)}">儲存</button><button class="btn" style="min-height:52px" data-act="itemBack">取消</button></div>
@@ -1562,7 +1578,7 @@ function memberPage(){
 const TABMAP={store:['move','in'],verify:['count'],review:['count'],master:['items']};
 function setDone(t,l,pn,stored){S.done={t,l:l.filter(Boolean),pn,stored:!!stored};S.tab='move';render();try{scrollTo(0,0)}catch{}}
 const doneT=(R,n)=>R==='queued'?`${n}已暫存，連上網路後會自動送出`:`${n}完成`;
-const xClear=()=>{uClear('x');['xpn','xloc','xto','xmemo','xbomPn'].forEach(k=>S.form[k]='')};
+const xClear=()=>{uClear('x');['xpn','xloc','xto','xmemo','xbomPn','xwhy'].forEach(k=>S.form[k]='');xlotClear()};
 /* 要建立新料號之前先問一次；已經問過同一個料號就放行 */
 /* loc：要用到、但還沒建立的儲位，也一起問 */
 const locMiss=l=>l&&!S.locs.some(x=>x.code===l)?l:'';
@@ -1780,7 +1796,7 @@ const A={
     const m=new Map();R.pend.forEach(c=>{const k=c.pn+'|'+c.loc;const o=m.get(k)||{pn:c.pn,loc:c.loc,qty:0,sample:false};o.qty+=c.qty;o.sample=o.sample||!!c.sample;m.set(k,o)});
     const ok=await w(async()=>{
       const now=Date.now();
-      await stockPost('open',[...m.values()].map(r=>({ops:[{pn:r.pn,loc:r.loc,set:r.qty,x:{since:now,...(r.sample?{sample:true}:{})}}]})),{online:true,label:'建立期初庫存',prog:b=>{S.prog=`${b.done}/${b.total}`;render()}});
+      await stockPost('open',[...m.values()].map(r=>({ops:[{pn:r.pn,loc:r.loc,set:r.qty,lot:{n:LOT_OLD},x:{since:now,...(r.sample?{sample:true}:{})}}]})),{online:true,label:'建立期初庫存',prog:b=>{S.prog=`${b.done}/${b.total}`;render()}});
       for(const c of R.pend)await db.doc('counts/'+c.id).update({status:'approved'});
       await db.doc('meta/state').set({opened:true,openedAt:Date.now(),by:who()});
     });
@@ -1804,10 +1820,10 @@ const A={
     if(!askNew('addItem',pn,name,false,false,dloc))return;
     if(await w(async()=>{
       if(dloc&&!S.locs.some(l=>l.code===dloc))await db.doc('locations/'+sid(dloc)).set({code:dloc,zone:type});
-      await db.doc('items/'+id).set({pn,name,ph,type,...(dloc?{defLoc:dloc}:{}),...(s('msupplier')?{supplier:s('msupplier')}:{}),...(s('mown')?{owner:s('mown')}:{}),...(s('mdesc')?{note:s('mdesc')}:{}),...(s('mspec')?{spec:s('mspec')}:{}),...(mq?{minQty:mq}:{}),...(bcs.length?{barcode:bcs.join(', ')}:{}),...(bom.length?{bom}:{}),...(un.uBox?{uBox:un.uBox}:{}),...(un.uPack?{uPack:un.uPack}:{})});
+      await db.doc('items/'+id).set({pn,name,ph,type,...(dloc?{defLoc:dloc}:{}),...(s('msupplier')?{supplier:s('msupplier')}:{}),...(s('mown')?{owner:s('mown')}:{}),...(s('mdesc')?{note:s('mdesc')}:{}),...(s('mspec')?{spec:s('mspec')}:{}),...(mq?{minQty:mq}:{}),...(bcs.length?{barcode:bcs.join(', ')}:{}),...(bom.length?{bom}:{}),...(un.uBox?{uBox:un.uBox}:{}),...(un.uPack?{uPack:un.uPack}:{}),...(f.mlot?{lotOn:true}:{})});
       if(S.mphoto){await db.doc('photos/'+id).set({d:S.mphoto});PH.delete(id)}
     })){
-      S.mphoto=null;['mpn','mname','mdesc','mspec','mloc','msupplier','mown','mbc','mmin','mubox','mupack'].forEach(k=>f[k]='');f.mbom=[];
+      S.mphoto=null;['mpn','mname','mdesc','mspec','mloc','msupplier','mown','mbc','mmin','mubox','mupack','mlot'].forEach(k=>f[k]='');f.mbom=[];
       editDone();render();scrollTo(0,0);toast('已新增 '+pn+(bom.length?'，BOM 也存好了':''));
     }
   },
@@ -1869,7 +1885,7 @@ const A={
     if(S.confirm!=='chkfix'){S.confirm='chkfix';updateChk();return}
     S.confirm=null;let R;
     const ok=await w(async()=>{
-      R=await stockPost('adjust',[{ops:[{pn:c.pn,loc:c.loc,set:n,exp:cur,x:{verifiedAt:Date.now(),verifiedBy:who()}}],moves:[{type:'adjust',pn:c.pn,loc:c.loc,fromOp:0,qty:n,...(U.typed?{qin:U.typed}:{})}]}],{label:`盤點更正 ${c.pn} @ ${c.loc}：${cur} → ${n}`});
+      R=await stockPost('adjust',[{ops:[{pn:c.pn,loc:c.loc,set:n,exp:cur,x:{verifiedAt:Date.now(),verifiedBy:who()}}],moves:[{type:'adjust',pn:c.pn,loc:c.loc,fromOp:0,qty:n,lotOp:0,...(U.typed?{qin:U.typed}:{})}]}],{label:`盤點更正 ${c.pn} @ ${c.loc}：${cur} → ${n}`});
     });
     if(ok){S.chk=null;render();toast(R==='queued'?'沒有網路，已暫存更正，連上後自動送出':`已更正 ${c.loc}：${fmt(cur)} → ${fmt(n)}`)}
   },
@@ -1901,7 +1917,8 @@ const A={
     if(isOff(it)){toast(`${it.pn} 已停用，不能入庫。要再用，請先到「物料」重新啟用。`,'bad');return}
     if(qty>QMAX){toast(QBIG,'bad');focus('s-qty');return}
     if(!askNew('store',pn,name,noPn,!it,loc))return;
-    const had=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)||{}).qty||0;
+    const had=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)||{}).qty||0,LI=lotInForm(it,f.slot);
+    if(LI.err){toast(LI.err,'bad');focus('s-lot');return}
     const ok=await w(async()=>{
       /* 料號、照片、儲位跟庫存放在同一筆，一起成功或一起失敗 */
       const docs=[];
@@ -1909,12 +1926,12 @@ const A={
       else{const u={};if(S.sphoto)u.ph=true;if(owner&&!it.owner)u.owner=owner;if(supplier&&!it.supplier)u.supplier=supplier;if(note)u.note=(it.note?it.note+'\n':'')+ymd(now)+' '+note;if(Object.keys(u).length)docs.push({p:'items/'+id,d:u,m:'update'})}
       if(S.sphoto){docs.push({p:'photos/'+id,d:{d:S.sphoto}});PH.delete(id)}
       if(!locBy.has(loc))docs.push({p:'locations/'+sid(loc),d:{code:loc,zone:(it&&it.type)||f.stype||'原物料'}});
-      R=await stockPost('in',[{ops:[{pn,loc,d:qty,x:{verifiedAt:now,verifiedBy:who()}}],moves:[{type:'in',pn,loc,qty,at:now,...(U.typed?{qin:U.typed}:{}),...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})}],docs}],{label:`入庫 ${pn} × ${qty} → ${loc}`});
+      R=await stockPost('in',[{ops:[{pn,loc,d:qty,...LI.op,x:{verifiedAt:now,verifiedBy:who()}}],moves:[{type:'in',pn,loc,qty,at:now,lotOp:0,...(U.typed?{qin:U.typed}:{}),...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})}],docs}],{label:`入庫 ${pn} × ${qty} → ${loc}`});
     });
     if(ok){
       S.stored={pn,loc,qty,name:name||(it&&it.name)||'',at:now,owner:owner||(it&&it.owner)||'',supplier:supplier||(it&&it.supplier)||''};
-      uClear('s');['spn','snm','sloc','snote','ssup','sown'].forEach(k=>S.form[k]='');S.sphoto=null;S.sfile=null;
-      const nm=S.stored.name;setDone(doneT(R,'入庫'),[`${pn}${nm&&nm!==pn?' '+nm:''}　＋${fmt(qty)}`,U.typed?'填的是 '+U.typed:'',`${loc}：${fmt(had)} → ${fmt(had+qty)}`,it?'':'已在主檔新增這個料號'],pn,true);
+      uClear('s');['spn','snm','sloc','snote','ssup','sown','slot'].forEach(k=>S.form[k]='');S.sphoto=null;S.sfile=null;
+      const nm=S.stored.name;setDone(doneT(R,'入庫'),[`${pn}${nm&&nm!==pn?' '+nm:''}　＋${fmt(qty)}`,U.typed?'填的是 '+U.typed:'',LI.say,`${loc}：${fmt(had)} → ${fmt(had+qty)}`,it?'':'已在主檔新增這個料號'],pn,true);
     }
   },
   async aiFind(){
@@ -1973,11 +1990,11 @@ const A={
   async fbUpload(){
     S.fbBusy='讀取本機資料…';S.fbMsg=null;render();
     try{
-      const L=makeLocalDb();await L.ready;let n=0;
+      const L=makeLocalDb();await L.ready;let n=0;const lx={data:{items:(await L.collection('items').get()).docs.map(x=>({d:x.data()})),stock:(await L.collection('stock').get()).docs.map(x=>({d:x.data()}))}};lotExport(lx,(await L.collection('meta').get()).docs.map(x=>({id:x.id,d:x.data()})));
       for(const c of DCOLS){const sn=await L.collection(c).get();
-        if(c==='stock'){await importStock(sn.docs.map(x=>x.data()),'上傳本機資料',k=>{n+=k;S.fbBusy='上傳中 '+n+'…';render()});continue}
+        if(c==='stock'){await importStock(lx.data.stock.map(x=>x.d),'上傳本機資料',k=>{n+=k;S.fbBusy='上傳中 '+n+'…';render()});continue}
         for(const x of sn.docs){await db.doc(c+'/'+x.id).set(x.data());n++;if(n%15===0){S.fbBusy='上傳中 '+n+'…';render()}}}
-      const m=await L.doc('meta/state').get();if(m.exists)await db.doc('meta/state').set(m.data());
+      const m=await L.doc('meta/state').get();if(m.exists)await db.doc('meta/state').set(m.data());await lotImport(lx.metaX);
       S.fbBusy='';S.fbMsg={t:'ok',m:n?`已上傳 ${n} 筆本機資料到雲端（相同編號會被覆蓋）。`:'這支手機的本機沒有資料可以上傳。'};
     }catch{S.fbBusy='';S.fbMsg={t:'bad',m:'上傳失敗，請確認網路後再試。'}}
     render();
@@ -1985,7 +2002,7 @@ const A={
   dExportAll(){exportAll()},
   dExportStock(){
     const ib=new Map(S.items.map(i=>[i.pn,i]));
-    const rows=[['料號','品名','廠商','儲位','數量','箱包換算','最後核對']].concat([...S.stock].sort((a,b)=>a.loc.localeCompare(b.loc)||a.pn.localeCompare(b.pn)).map(x=>{const i=ib.get(x.pn)||{};return [x.pn,i.name||'',i.supplier||'',x.loc,x.qty,uTxt(i,x.qty),x.verifiedAt?ymd(x.verifiedAt):'']}));
+    const rows=[['料號','品名','廠商','儲位','數量','箱包換算','批號','最後核對']].concat([...S.stock].sort((a,b)=>a.loc.localeCompare(b.loc)||a.pn.localeCompare(b.pn)).map(x=>{const i=ib.get(x.pn)||{};return [x.pn,i.name||'',i.supplier||'',x.loc,x.qty,uTxt(i,x.qty),lotTxt(x,i),x.verifiedAt?ymd(x.verifiedAt):'']}));
     saveFile('庫存-'+fstamp()+'.csv',toCsv(rows),'text/csv');
   },
   dExportItems(){
@@ -2015,13 +2032,14 @@ const A={
     S.confirm=null;const j=P.j;let total=0,done=0;DCOLS.forEach(c=>total+=(j.data[c]||[]).length);
     S.dataBusy='匯入中…';render();
     const ok=await w(async()=>{
-      if(rep_){for(const c of DCOLS){const sn=await db.collection(c).get();for(const x of sn.docs)await db.doc(c+'/'+x.id).delete()}await db.doc('meta/state').delete().catch(()=>{})}
+      if(rep_){for(const c of DCOLS){const sn=await db.collection(c).get();for(const x of sn.docs)await db.doc(c+'/'+x.id).delete()}await db.doc('meta/state').delete().catch(()=>{});await lotWipe()}
       for(const c of DCOLS){
         const L=(j.data[c]||[]).filter(x=>x&&x.id&&x.d);
         if(c==='stock'){await importStock(L.map(x=>x.d),'匯入備份',n=>{done+=n;S.dataBusy=`匯入中 ${done}/${total}`;render()});continue}
         for(const x of L){await db.doc(c+'/'+x.id).set(x.d).catch(e=>{if(!(c==='moves'&&/permission/.test(e&&e.code)))throw e});done++;if(done%15===0){S.dataBusy=`匯入中 ${done}/${total}`;render()}}
       }
       if(j.meta)await db.doc('meta/state').set(j.meta);
+      await lotImport(j.metaX);
     });
     PH.clear();S.dataBusy='';PENDING=null;S.dataPending=null;S.dataMsg=ok?{t:'ok',m:`已匯入 ${done} 筆資料（${rep_?'取代':'合併'}）。`}:{t:'bad',m:`匯入中斷，已寫入 ${done} 筆。可以再匯入一次。`};render();
   },
@@ -2157,7 +2175,7 @@ const A={
     const i=S.items.find(x=>x.id===d.id);if(!i)return;const f=S.form;
     if(!S.editItem)S.editFrom=S.tab!=='items'?S.tab:'';
     S.tab='items';S.newItem=false;S.editItem=i.id;S.chk=null;S.confirm=null;
-    f.einame=i.name||'';f.eityp=i.type||'原物料';f.eisup=i.supplier||'';f.eiown=i.owner||'';f.eiloc=i.defLoc||'';f.eidesc=i.note||'';f.eispec=i.spec||'';f.eiubox=uOk(i.uBox)||'';f.eiupack=uOk(i.uPack)||'';
+    f.einame=i.name||'';f.eityp=i.type||'原物料';f.eisup=i.supplier||'';f.eiown=i.owner||'';f.eiloc=i.defLoc||'';f.eidesc=i.note||'';f.eispec=i.spec||'';f.eiubox=uOk(i.uBox)||'';f.eiupack=uOk(i.uPack)||'';f.eilot=i.lotOn?'1':'';
     f.eibc=i.barcode||'';f.eibom=bomOf(i).map(b=>({pn:b.pn,qty:String(b.qty)}));if(d.b&&!f.eibom.length)f.eibom=[{pn:'',qty:'1'}];
     render();scrollTo(0,0);if(d.b)setTimeout(()=>{const e=$('#bom-ed');if(e)e.scrollIntoView({block:'center'});const n=$('#bom-0');if(n)n.focus({preventScroll:true})},0);
   },
@@ -2192,12 +2210,18 @@ const A={
     const qty=U.n;const cur=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)?.qty||0);
     if(t!=='in'&&qty>cur)return bad(`${loc} 只有 ${fmt(cur)} PCS，不能${t==='out'?'出庫':'移出'} ${fmt(qty)}。`);
     if(t==='transfer'){if(!to)return bad('請選要移到哪個儲位。');if(!locBy.has(to))return bad('移到的儲位不存在，請先到「設定 → 倉庫儲位」建立。');if(to===loc)return bad('來源與移入儲位相同。')}
-    const ops=t==='in'?[{pn,loc,d:qty}]:t==='out'?[{pn,loc,d:-qty}]:[{pn,loc,d:-qty},{pn,loc:to,d:qty}];
+    const LX=xlotGet(pn,loc,qty);if(LX.err)return bad(LX.err);
+    const why=t==='out'?whyCur():'';if(why==='其他'&&!memo){bad('原因選「其他」時，請在說明欄寫一下用途。');const e=$('#x-memo');if(e)e.focus();return}
+    if(why==='報廢'){
+      const key='scrap:'+[pn,loc,qty,LX.say].join('|');
+      if(!okd(key)&&!(S.me&&S.me.role==='viewer')){askScrap(key,'submitMove',{},{pn,qty,loc,lots:LX.say,note:'確定後會從庫存扣掉，紀錄標成「報廢」。'});return}
+    }
+    const ops=t==='out'?[{pn,loc,d:-qty,...LX.op}]:[{pn,loc,d:-qty,...LX.op},{pn,loc:to,d:qty,lot:{from:0}}];
     const name={in:'入庫',out:'出庫',transfer:'移庫'}[t];let R;
-    const ok=await w(async()=>{R=await stockPost(t,[{ops,moves:[{type:t,pn,loc,...(t==='transfer'?{to}:{}),qty,...(U.typed?{qin:U.typed}:{}),...(memo?{memo}:{})}]}],{label:`${name} ${pn} × ${qty} @ ${loc}${t==='transfer'?' → '+to:''}`})});
+    const ok=await w(async()=>{R=await stockPost(t,[{ops,moves:[{type:t,pn,loc,...(t==='transfer'?{to}:{}),qty,lotOp:0,...(why?{why}:{}),...(U.typed?{qin:U.typed}:{}),...(memo?{memo}:{})}]}],{label:`${name} ${pn} × ${qty} @ ${loc}${t==='transfer'?' → '+to:''}`})});
     if(ok){
       const had=+(S.stock.find(s=>s.pn===pn&&s.loc===to)?.qty||0),nm=(itemBy.get(pn)||{}).name||'';
-      xClear();setDone(doneT(R,name),[`${pn}${nm?' '+nm:''}　${t==='out'?'−':''}${fmt(qty)}`,U.typed?'填的是 '+U.typed:'',`${loc}：${fmt(cur)} → ${fmt(cur-qty)}`,t==='transfer'?`${to}：${fmt(had)} → ${fmt(had+qty)}`:''],pn);
+      xClear();setDone(doneT(R,name),[`${pn}${nm?' '+nm:''}　${t==='out'?'−':''}${fmt(qty)}${why?'（'+why+'）':''}`,U.typed?'填的是 '+U.typed:'',LX.say?'批號：'+LX.say:'',`${loc}：${fmt(cur)} → ${fmt(cur-qty)}`,t==='transfer'?`${to}：${fmt(had)} → ${fmt(had+qty)}`:''],pn);
     }
   }
 };
@@ -2205,7 +2229,7 @@ Object.assign(A,{
   tab(d){
     const m=TABMAP[d.tab],mt=(m&&m[1])||d.mt;
     S.tab=m?m[0]:d.tab;if(mt)S.mtype=mt;
-    S.set=d.set||'';S.newItem=false;S.editItem=null;S.editFrom='';S.done=null;S.confirm=null;render();scrollTo(0,0);
+    S.trOn=false;S.set=d.set||'';S.newItem=false;S.editItem=null;S.editFrom='';S.done=null;S.confirm=null;render();scrollTo(0,0);
   },
   go(d){A.tab(d)},
   openSet(d){S.set=d.v;S.confirm=null;render();scrollTo(0,0)},
@@ -2223,7 +2247,7 @@ Object.assign(A,{
     d=d||{};const f=S.form,pn=d.pn||'',t=d.in?'in':(d.t||'out');
     S.tab='move';S.mtype=t;S.done=null;S.editItem=null;S.newItem=false;S.confirm=null;
     if(t==='in'){f.spn=pn;f.sloc=d.loc||'';uClear('s')}
-    else{f.xpn=pn;f.xloc=d.loc||'';f.xto='';uClear('x');f.xmemo='';f.xbomPn='';if(d.bom&&pn){f.xbomPn=norm(pn);f.xbom=true}}
+    else{f.xpn=pn;f.xloc=d.loc||'';f.xto='';uClear('x');f.xmemo='';f.xbomPn='';f.xwhy='';xlotClear();if(d.bom&&pn){f.xbomPn=norm(pn);f.xbom=true}}
     render();try{scrollTo(0,0)}catch{}
   },
   openAsm(d){
@@ -2251,18 +2275,53 @@ Object.assign(A,{
    交易會讀到最新數量再計算，兩支手機同時出庫時，後送出的那支會自動重算，不會互相蓋掉或扣成負數。 */
 const TX_MAX=6;/* 一筆交易最多改幾個「料號×儲位」；Firestore 規則每次最多查 20 份文件，6 個留足空間 */
 const STOCK_KEYS=['pn','loc','qty','since','verifiedAt','verifiedBy','sample','lastLedger','lastReq'];
+/* ---- 批號 ----
+   庫存總數以 stock 為準；每個「料號×儲位」另有一份 meta/lot_* 記這個總數是由哪幾批組成。
+   舊版 App 只會改總數、不認得批號，所以每次用到批號時都先對一次帳：少了從最早的批扣，多出來的記成「未標批號」，
+   這樣新舊版一起用，總數永遠是對的，只有舊版做的那幾筆查不到是哪一批。 */
+const LOT_OLD='舊批',LOT_NA='未標批號';
+const lotSum=l=>l.reduce((s,x)=>s+x.q,0);
+const lotSort=l=>l.map((x,i)=>[x,i]).sort((a,b)=>(a[0].at||0)-(b[0].at||0)||a[1]-b[1]).map(x=>x[0]);
+function lotAdd(l,n,q,at){if(q<=0)return;const x=l.find(x=>x.n===n);if(x)x.q+=q;else l.push({n,q,at:at||0})}
+/* 從最早的批開始扣，回傳扣了哪幾批 */
+function lotCut(l,q){const t=[];for(const x of l){if(q<=0)break;const k=Math.min(x.q,q);if(k>0){x.q-=k;q-=k;t.push({n:x.n,q:k,at:x.at||0})}}return t}
+/* 把批號明細對到實際總數 */
+function lotFix(doc,qty){
+  const l=lotSort(((doc&&doc.lots)||[]).filter(x=>x&&x.n&&x.q>0).map(x=>({n:String(x.n),q:+x.q,at:+x.at||0}))),d=qty-lotSum(l);
+  if(d<0)lotCut(l,-d);
+  else if(d>0){if(doc)lotAdd(l,LOT_NA,d,(l.length?l[l.length-1].at:0)+1);else l.unshift({n:LOT_OLD,q:d,at:0})}
+  return l.filter(x=>x.q>0);
+}
+const lotNo=(d,n)=>d+'-'+String(n).padStart(2,'0');
 function txErr(code,msg,extra){const e=new Error(msg);e.code='wh/'+code;if(extra)Object.assign(e,extra);return e}
+const lotKeys=(pn,l)=>[...new Set(l.flatMap(x=>[x.n,pn+'|'+x.n]))];/* 搜尋用：只打批號、或料號＋批號都查得到 */
 async function txCore(T,job,ctx){
   /* T: {has(path),get(path),set(path,data)}；ctx: {uid,name,now,ts,idOf} */
   if(await T.has('requests/'+job.rid))return 'dup';
   const plan=[],byKey=new Map(),opKey=[];
   job.ops.forEach(o=>{
-    const k=ctx.idOf(o.pn,o.loc);opKey.push(k);const p=byKey.get(k);
-    if(!p){const q={...o,k,d:o.d||0,x:{...(o.x||{})}};byKey.set(k,q);plan.push(q);return}
+    const k=ctx.idOf(o.pn,o.loc);opKey.push(k);const p=byKey.get(k),st={i:opKey.length-1,o};
+    if(p){p.st.push(st);if(o.lt)p.lt=1}
+    if(!p){const q={...o,k,d:o.d||0,x:{...(o.x||{})},st:[st]};byKey.set(k,q);plan.push(q);return}
     if(o.set!=null||p.set!=null||o.exp!=null||p.exp!=null)throw txErr('dup-key','同一筆作業重複指定 '+o.pn+' @ '+o.loc);
     p.d+=o.d||0;Object.assign(p.x,o.x||{});
   });
   const snaps=[];for(const p of plan)snaps.push(await T.get('stock/'+p.k));
+  /* 批號明細、自動編號、退料累計，都要在寫入之前先讀完 */
+  const lotDoc=[],lotWas=[],num=new Map(),lim=[];
+  for(const [i,p] of plan.entries()){
+    if(!p.lt)continue;
+    let s=await T.get('meta/lot_'+p.k);
+    if(!s.exists)for(const o of p.was||[]){const w=await T.get('meta/lot_'+ctx.idOf(o,p.loc));if(w.exists&&(w.data().lots||[]).length){s=w;lotWas.push([ctx.idOf(o,p.loc),w.data()]);break}}
+    lotDoc[i]=s.exists?s.data():null;
+    for(const t of p.st)if(t.o.lot&&t.o.lot.auto&&!num.has(p.pn)){const id='meta/lotn_'+ctx.idOf(p.pn,''),c=await T.get(id);num.set(p.pn,{id,v:c.exists?c.data():{}})}
+  }
+  for(const x of job.lim||[]){const c=await T.get(x.p);lim.push({x,v:c.exists?c.data():{total:0,by:{}}})}
+  for(const {x,v} of lim){
+    if((v.total||0)+x.add>x.max)throw txErr('ret',`這筆出庫已經退了 ${v.total||0}，最多還能退 ${Math.max(0,x.max-(v.total||0))}。`);
+    if(x.lot){v.by={...(v.by||{})};const h=v.by[x.lot]||0;if(h+x.add>x.lmax)throw txErr('ret',`批號 ${x.lot} 已經退了 ${h}，最多還能退 ${Math.max(0,x.lmax-h)}。`);v.by[x.lot]=h+x.add}
+    v.total=(v.total||0)+x.add;
+  }
   const res=new Map();
   plan.forEach((p,i)=>{
     const s=snaps[i],old=s.exists?s.data():null,before=old?(+old.qty||0):0;
@@ -2272,15 +2331,48 @@ async function txCore(T,job,ctx){
     if(after<0)throw txErr('neg',`${p.loc} 的 ${p.pn} 只剩 ${before}，不夠扣 ${before-after}。`,{pn:p.pn,loc:p.loc,now:before});
     res.set(p.k,{p,old,before,after,i});
   });
+  /* 批號：依作業順序逐項算，移庫和改料號的目的地接收來源扣掉的那幾批 */
+  const lots=new Map(),took=[],cap={};
+  for(const r of res.values())if(r.p.lt)lots.set(r.p.k,lotFix(lotDoc[r.i],r.before));
+  job.ops.forEach((o,i)=>{
+    const l=lots.get(opKey[i]),r=res.get(opKey[i]);if(!l){took[i]=null;return}
+    const L=o.lot||{},d=o.set!=null?o.set-r.before:(o.d||0);
+    if(L.list&&o.set!=null){/* 還原備份：整份照抄，再對到總數 */const n=lotFix({lots:L.list},o.set);l.splice(0,l.length,...n);took[i]=n.map(x=>({...x}));return}
+    if(d<0){
+      if(!L.list){took[i]=lotCut(l,-d)}
+      else took[i]=L.list.map(x=>{const h=l.find(y=>y.n===x.n);if(!h||h.q<x.q)throw txErr('lot',`${o.loc} 的 ${o.pn} 批號 ${x.n} 只剩 ${h?h.q:0}，不夠扣 ${x.q}。請重新選批號。`);h.q-=x.q;return {n:h.n,q:x.q,at:h.at||0}});
+    }else if(d>0){
+      let g;
+      if(L.from!=null){g=took[L.from]&&took[L.from].length?took[L.from].map(x=>({...x})):[{n:LOT_OLD,q:d,at:0}]}
+      else if(L.list)g=L.list.map(x=>({n:x.n,q:x.q,at:x.at??ctx.now}));
+      else if(L.auto){const c=num.get(o.pn),n=Math.max(c.v.d===L.auto?+c.v.n||0:0,L.min||0)+1;c.v={d:L.auto,n};c.w=1;job.autoLot=lotNo(L.auto,n);g=[{n:lotNo(L.auto,n),q:d,at:ctx.now}]}
+      else if(L.n)g=[{n:L.n,q:d,at:ctx.now}];
+      else if(o.set!=null&&l.length)g=[{n:l[l.length-1].n,q:d,at:l[l.length-1].at}];/* 盤點多了：加到最新的批 */
+      else g=[{n:LOT_NA,q:d,at:ctx.now}];
+      let rest=d-lotSum(g);if(rest<0)lotCut(g,-rest);else if(rest>0)lotAdd(g,LOT_NA,rest,ctx.now);
+      g=g.filter(x=>x.q>0);g.forEach(x=>lotAdd(l,x.n,x.q,x.at));l.splice(0,l.length,...lotSort(l));took[i]=g;
+    }else took[i]=[];
+    l.splice(0,l.length,...l.filter(x=>x.q>0));
+  });
   for(const r of res.values()){
     const {p,old,before,after,i}=r,lid=job.rid+'_'+i,base={};
     if(old)for(const k of STOCK_KEYS)if(old[k]!==undefined)base[k]=old[k];
     for(const k of Object.keys(p.x))if(STOCK_KEYS.includes(k)&&p.x[k]!==undefined)base[k]=p.x[k];
     T.set('stock/'+p.k,{...base,pn:p.pn,loc:p.loc,qty:after,since:p.x.since||(before>0&&old&&old.since)||ctx.now,lastLedger:lid,lastReq:job.rid});
+    if(lots.has(p.k))T.set('meta/lot_'+p.k,{pn:p.pn,loc:p.loc,lots:lotFix({lots:lots.get(p.k)},after).map(x=>({n:x.n,q:x.q,at:x.at||0})),qty:after,led:lid,at:ctx.now});
     T.set('stockLedger/'+lid,{rid:job.rid,sid:p.k,pn:p.pn,loc:p.loc,before,after,delta:after-before,type:job.type,memo:job.memo||'',by:ctx.uid,name:ctx.name,at:ctx.now,ts:ctx.ts});
   }
+  for(const [k,v] of lotWas)T.set('meta/lot_'+k,{...v,lots:[],qty:0,at:ctx.now});
+  for(const c of num.values())if(c.w)T.set(c.id,{...c.v,at:ctx.now});
+  for(const {x,v} of lim)T.set(x.p,{...v,at:ctx.now});
   (job.moves||[]).forEach((m,j)=>{
     const mm={...m};
+    if(mm.lotOp!=null){
+      const g=[];[].concat(mm.lotOp).forEach(i=>(took[i]||[]).forEach(x=>lotAdd(g,x.n,x.q,x.at)));
+      if(g.length)mm.lots=g.map(x=>({n:x.n,q:x.q,at:x.at||0}));
+    }
+    delete mm.lotOp;
+    if(mm.lots&&mm.lots.length)mm.lotk=lotKeys(mm.pn,mm.lots);
     if(mm.fromOp!=null){const r=res.get(opKey[mm.fromOp]);mm.from=r?r.before:0}
     if(mm.deltaOp!=null){const r=res.get(opKey[mm.deltaOp]);mm.qty=r?Math.abs(r.after-r.before):0}
     if(mm.toOp!=null){const r=res.get(opKey[mm.toOp]);mm.qty=r?r.after:0}
@@ -2317,21 +2409,26 @@ function newRid(){const a=new Uint8Array(8);crypto.getRandomValues(a);return Dat
 function packJobs(type,units,o){
   const base=o.rid||newRid(),jobs=[];let cur=null;
   for(const u of units){
-    if(!u.ops.length&&!(u.moves||[]).length&&!(u.docs||[]).length)continue;
+    if(!u.ops.length&&!(u.moves||[]).length&&!(u.docs||[]).length&&!(u.lim||[]).length)continue;
     if(u.ops.length>TX_MAX)throw txErr('big','一次改動太多項目。');
     if(!cur||cur.ops.length+u.ops.length>TX_MAX){cur={rid:base+'-'+jobs.length,type,memo:o.memo||'',ops:[],moves:[]};jobs.push(cur)}
-    const off=cur.ops.length;cur.ops.push(...u.ops);if(u.docs&&u.docs.length)(cur.docs=cur.docs||[]).push(...u.docs);
-    cur.moves.push(...(u.moves||[]).map(m=>{const c={...m};if(c.fromOp!=null)c.fromOp+=off;if(c.deltaOp!=null)c.deltaOp+=off;if(c.toOp!=null)c.toOp+=off;return c}));
+    const off=cur.ops.length;cur.ops.push(...u.ops.map(o=>o.lot&&o.lot.from!=null?{...o,lot:{...o.lot,from:o.lot.from+off}}:o));if(u.lim&&u.lim.length)(cur.lim=cur.lim||[]).push(...u.lim);if(u.docs&&u.docs.length)(cur.docs=cur.docs||[]).push(...u.docs);
+    cur.moves.push(...(u.moves||[]).map(m=>{const c={...m};if(c.fromOp!=null)c.fromOp+=off;if(c.deltaOp!=null)c.deltaOp+=off;if(c.toOp!=null)c.toOp+=off;if(c.lotOp!=null)c.lotOp=[].concat(c.lotOp).map(i=>i+off);return c}));
   }
   return {id:base,type,label:o.label||'',jobs,total:jobs.length,done:0,at:Date.now()};
 }
 /* @@TXCORE-END */
+/* 送出前才標「這個料號有開批號」，離線暫存很久的也會照最新設定走 */
+function lotStamp(j){
+  const by=ctx().itemBy;
+  (j.ops||[]).forEach(o=>{const it=by.get(o.pn);if(!it)return;if(it.lotOn){o.lt=1;const w=(it.was||[]).filter(x=>!by.has(x)).reverse();if(w.length)o.was=w;else delete o.was}else if(!o.keep){delete o.lt}});
+}
 const stockKey=(pn,loc)=>sid(pn)+'__'+sid(loc);
 /* 匯入／上傳的庫存也走交易＋帳本（規則不允許直接改庫存數量） */
 async function importStock(list,label,step){
   const L=list.filter(d=>d&&d.pn&&d.loc&&Number.isInteger(+d.qty)&&+d.qty>=0);
   let last=0;
-  await stockPost('import',L.map(d=>({ops:[{pn:d.pn,loc:d.loc,set:+d.qty,x:{since:d.since,verifiedAt:d.verifiedAt,verifiedBy:d.verifiedBy,sample:d.sample}}]})),{online:true,label,prog:b=>{const n=Math.min(L.length,b.done*TX_MAX);if(step)step(n-last);last=n}});
+  await stockPost('import',L.map(d=>({ops:[{pn:d.pn,loc:d.loc,set:+d.qty,...(Array.isArray(d.lots)&&d.lots.length?{lt:1,keep:1,lot:{list:d.lots}}:{}),x:{since:d.since,verifiedAt:d.verifiedAt,verifiedBy:d.verifiedBy,sample:d.sample}}]})),{online:true,label,prog:b=>{const n=Math.min(L.length,b.done*TX_MAX);if(step)step(n-last);last=n}});
   if(step&&L.length>last)step(L.length-last);
 }
 async function txLocal(job){
@@ -2344,7 +2441,9 @@ const isNetErr=e=>/unavailable|deadline|network|offline|timeout/i.test(String(e&
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(txErr('timeout','網路逾時')),ms))]);
 async function runBatch(b,prog){
   while(b.jobs.length){
+    lotStamp(b.jobs[0]);
     await withTimeout(db.cloud?txCloud(db.fs,db.root,db.uid,who(),b.jobs[0],firebase.firestore.FieldValue,stockKey):txLocal(b.jobs[0]),25000);
+    if(b.jobs[0].autoLot)LASTLOT=b.jobs[0].autoLot;
     b.jobs.shift();b.done++;if(prog)prog(b);
   }
 }
@@ -2450,7 +2549,7 @@ function tooSoon(act,d,b){
   if(!(b&&b.classList.contains('armed'))&&sigOf(act,d)!==_arm.sig)return false;
   toast('確定要做的話，請再按一次');return true;
 }
-const WRITE=new Set('addCount addItem addItemQuick addLoc addLocQuick addScanned merge approve asmGo bcBind bulkGo cabAdd cabDelHere cabGen cabOpen cabRm chkFix chkOk clearSample createMissing dApply delAllMoves delApproved delCount delItem delLoc delMove delPlan fbUpload importItems itemOff itemOn itemPhotoDel login loginReset memActive memAdd newPlan okAll okRow planBgDel ppDel ppMakeLoc pinSet pinClear saveDays pqSend reset saveItem store submitMove trashClear trashDel trashRestore'.split(' '));
+const WRITE=new Set('addCount addItem addItemQuick addLoc addLocQuick addScanned merge approve asmGo bcBind bulkGo cabAdd cabDelHere cabGen cabOpen cabRm chkFix chkOk clearSample createMissing dApply delAllMoves delApproved delCount delItem delLoc delMove delPlan fbUpload importItems itemOff itemOn itemPhotoDel login loginReset memActive memAdd newPlan okAll okRow planBgDel ppDel ppMakeLoc pinSet pinClear saveDays pqSend reset saveItem store submitMove trashClear trashDel trashRestore retGo'.split(' '));
 const NOT_DATA=new Set(['login','loginReset']);
 const BUSY=new Map(),JUST=new Map(),BUSY_HTML=new WeakMap();let busyT=0;
 document.addEventListener('input',()=>JUST.clear(),true);/* 改過內容就不算連點 */
@@ -2602,10 +2701,12 @@ function todoCard(){
 A.todoAll=()=>{S.todoAll=true;render()};
 
 /* ---- 誰改了什麼：異動篩選 ---- */
-const mvList=()=>S.mvBy?S.moves.filter(m=>(m.by||'（未填）')===S.mvBy):S.moves;
+const mvIs=(m,w)=>whyOf(m)===w||(!!m.ret&&(m.rwhy||'領料')===w);
+const mvList=()=>S.moves.filter(m=>(!S.mvBy||(m.by||'（未填）')===S.mvBy)&&(!S.mvWhy||mvIs(m,S.mvWhy)));
 function mvChips(){
-  const by=[...new Set(S.moves.map(m=>m.by||'（未填）'))];if(by.length<2&&!S.mvBy)return '';
-  return `<div class="chips" style="margin-top:8px"><button class="chip ${S.mvBy?'':'on'}" data-act="mvBy" data-v="">全部</button>${by.map(b=>`<button class="chip ${S.mvBy===b?'on':''}" data-act="mvBy" data-v="${esc(b)}">${esc(b)}</button>`).join('')}</div>`;
+  const ws=WHYALL.filter(w=>w===S.mvWhy||S.moves.some(m=>mvIs(m,w))),wh=ws.length?`<div class="chips" style="margin-top:8px" aria-label="出庫原因"><button class="chip ${S.mvWhy?'':'on'}" data-act="mvWhy" data-v="">全部異動</button>${ws.map(w=>`<button class="chip ${S.mvWhy===w?'on':''}" data-act="mvWhy" data-v="${w}">${w}</button>`).join('')}</div>`:'';
+  const by=[...new Set(S.moves.map(m=>m.by||'（未填）'))];if(by.length<2&&!S.mvBy)return wh;
+  return wh+`<div class="chips" style="margin-top:8px"><button class="chip ${S.mvBy?'':'on'}" data-act="mvBy" data-v="">全部</button>${by.map(b=>`<button class="chip ${S.mvBy===b?'on':''}" data-act="mvBy" data-v="${esc(b)}">${esc(b)}</button>`).join('')}</div>`;
 }
 
 /* ---- 著色 ---- */
@@ -2722,11 +2823,11 @@ Object.assign(A,{
     S.confirm=null;
     const rows=S.stock.filter(x=>x.pn===it.pn),rid=newRid();
     const ok=await w(async()=>{
-      const docs=[{p:'items/'+d.id,d:noId(it)},...rows.map(r=>({p:stockId(r.pn,r.loc),d:noId(r)}))];
+      const docs=[{p:'items/'+d.id,d:noId(it)},...rows.map(r=>({p:stockId(r.pn,r.loc),d:{...noId(r),...(lotOn(it)?{lots:lotsAt(r.pn,r.loc,+r.qty)}:{})}}))];
       const ph=await dget('photos/'+d.id);if(ph)docs.push({p:'photos/'+d.id,d:ph});
       await trashPut('item',it.pn+' '+(it.name||''),docs,{v:2,n:rows.length},rid);
       try{
-        await stockPost('out',[...rows.map(r=>({ops:[{pn:r.pn,loc:r.loc,set:0,exp:+r.qty||0}],moves:[{type:'out',pn:r.pn,loc:r.loc,deltaOp:0,memo:'料號淘汰移除'}]})),{ops:[],docs:[{p:'items/'+d.id,m:'del'},{p:'photos/'+d.id,m:'del'}]}],{online:true,rid,label:'淘汰 '+it.pn});
+        await stockPost('out',[...rows.map(r=>({ops:[{pn:r.pn,loc:r.loc,set:0,exp:+r.qty||0}],moves:[{type:'out',pn:r.pn,loc:r.loc,deltaOp:0,lotOp:0,why:'料號淘汰',memo:'料號淘汰移除'}]})),{ops:[],docs:[{p:'items/'+d.id,m:'del'},{p:'photos/'+d.id,m:'del'}]}],{online:true,rid,label:'淘汰 '+it.pn});
       }catch(e){if(e.code!=='wh/offline'&&!e.part)await db.doc('trash/'+rid).delete().catch(()=>{});throw e}
       PH.delete(d.id);
     });
@@ -2769,7 +2870,7 @@ async function restoreItem(t,main){
   }
   const docs=now?[]:t.docs.filter(x=>!/^stock\//.test(x.p)).map(x=>({p:x.p,d:x.d}));
   for(const l of new Set(st.map(x=>x.loc)))if(!(await srvGet('locations/'+sid(l))).exists)docs.push({p:'locations/'+sid(l),d:{code:l,zone:main.d.type||'原物料'}});
-  const units=st.map(x=>{const c=S.stock.find(y=>y.pn===pn&&y.loc===x.loc&&+y.qty>0),since=Math.min(+x.since||Date.now(),c?+c.since||Date.now():Infinity);return {ops:[{pn,loc:x.loc,d:+x.qty,x:{since,...(c?{}:{verifiedAt:x.verifiedAt,verifiedBy:x.verifiedBy})}}],moves:[{type:'adjust',pn,loc:x.loc,fromOp:0,toOp:0,memo:'回收區還原'}]}});
+  const units=st.map(x=>{const c=S.stock.find(y=>y.pn===pn&&y.loc===x.loc&&+y.qty>0),since=Math.min(+x.since||Date.now(),c?+c.since||Date.now():Infinity);return {ops:[{pn,loc:x.loc,d:+x.qty,...(main.d.lotOn&&!now?{lt:1,keep:1}:{}),...(x.lots?{lot:{list:x.lots}}:{}),x:{since,...(c?{}:{verifiedAt:x.verifiedAt,verifiedBy:x.verifiedBy})}}],moves:[{type:'adjust',pn,loc:x.loc,fromOp:0,toOp:0,lotOp:0,memo:'回收區還原'}]}});
   await stockPost('adjust',[{ops:[],docs},...units,{ops:[],docs:[{p:'trash/'+t.id,m:'del'}]}],{online:true,rid:'restore-'+t.id,label:'還原 '+t.label});
   return '已還原 '+t.label;
 }
@@ -2849,19 +2950,21 @@ Object.assign(A,{
     if(!S.locs.some(l=>l.code===to))return bad('目的儲位不存在，請從清單選。');
     if(to===from)return bad('目的儲位和來源相同。');
     if(!rows.length)return bad('這個儲位沒有庫存。');
-    let R;const ok=await w(async()=>{R=await stockPost('transfer',rows.map(r=>({ops:[{pn:r.pn,loc:from,set:0,exp:+r.qty||0},{pn:r.pn,loc:to,d:+r.qty||0}],moves:[{type:'transfer',pn:r.pn,loc:from,to,qty:+r.qty||0,memo:'整個儲位搬移'}]})),{label:`整個儲位搬移 ${from} → ${to}（${rows.length} 項）`})});
+    let R;const ok=await w(async()=>{R=await stockPost('transfer',rows.map(r=>({ops:[{pn:r.pn,loc:from,set:0,exp:+r.qty||0},{pn:r.pn,loc:to,d:+r.qty||0,lot:{from:0}}],moves:[{type:'transfer',pn:r.pn,loc:from,to,qty:+r.qty||0,lotOp:0,memo:'整個儲位搬移'}]})),{label:`整個儲位搬移 ${from} → ${to}（${rows.length} 項）`})});
     if(ok){S.bulk=null;S.form.vloc=to;render();toast(R==='queued'?'沒有網路，搬移已暫存，連上後自動送出':`已把 ${from} 的 ${rows.length} 項搬到 ${to}`)}
   },
 });
 
 /* ---- 週報 ---- */
-function reportText(){
+function reportText(use){
   const now=Date.now(),qm=qtyByPn(),total=[...qm.values()].reduce((a,b)=>a+b,0);
   const done=S.stock.filter(s=>verInfo(s).ok).length,st=staleLocs(),lo=lowItems();
-  const wk=S.moves.filter(m=>m.at>=now-7*DAY),c={in:0,out:0,transfer:0,adjust:0},by={};
-  wk.forEach(m=>{if(c[m.type]!=null)c[m.type]++;const k=m.by||'（未填）';by[k]=(by[k]||0)+1});
+  const wk=S.moves.filter(m=>m.at>=now-7*DAY),c={in:0,out:0,transfer:0,adjust:0},by={};let rt=0;
+  wk.forEach(m=>{if(m.ret)rt++;else if(c[m.type]!=null)c[m.type]++;const k=m.by||'（未填）';by[k]=(by[k]||0)+1});
   const L=[`倉管週報　${ymd(now)}`,'',`庫存：${S.items.length} 種料號、${S.stock.length} 筆位置，合計 ${fmt(total)} PCS`,`今天核對：${done} / ${S.stock.length}`,''];
-  L.push(`近 7 天異動${S.moves.length>=200?'（取最近 200 筆）':''}：入庫 ${c.in}、出庫 ${c.out}、移庫 ${c.transfer}、更正 ${c.adjust}`);
+  L.push(`近 7 天異動${S.moves.length>=200?'（取最近 200 筆）':''}：入庫 ${c.in}、出庫 ${c.out}、移庫 ${c.transfer}、更正 ${c.adjust}${rt?`、退料 ${rt}`:''}`);
+  L.push('近 7 天用量（已扣退料）：'+useTxt(useSum(wk.filter(m=>m.type==='out'||m.ret))));
+  if(use)L.push(`${ymSay(use.ym)}用量（已扣退料）：`+useTxt(useSum(use.list)));
   const bk=Object.entries(by).sort((a,b)=>b[1]-a[1]);if(bk.length)L.push('操作人：'+bk.map(([k,v])=>`${k} ${v} 筆`).join('、'));
   L.push('');
   L.push(lo.length?`低庫存 ${lo.length} 項：`:'低庫存：無');lo.slice(0,15).forEach(i=>L.push(`・${i.pn} ${i.name||''}　${fmt(qm.get(i.pn)||0)} / ${fmt(i.minQty)}`));
@@ -2877,17 +2980,22 @@ const printHtml=(h,title)=>{
   const p=$('#prt');p.innerHTML=h;setTimeout(()=>{try{window.print()}catch{toast('這裡無法列印，請改用「下載圖片」或「分享」','bad')}},80)};
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{try{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}catch{return false}}}
 Object.assign(A,{
-  report(){S.rep={text:reportText()};render()},
+  async report(){
+    const R=S.rep={text:reportText()};render();
+    /* 本月用量要多查一次；查到時如果他還沒動手改字，就補進週報 */
+    try{const u=await useLoad(ymOf(Date.now()));if(S.rep!==R)return;R.use=u;const t=reportText(u),e=$('#rp-text');if(e&&e.value===R.text)e.value=t;R.text=t}catch{}
+  },
   repClose(){S.rep=null;render()},
   async repCopy(){toast(await copyText(($('#rp-text')||{}).value||'')?'已複製':'複製失敗，請長按文字手動複製',''  )},
   repXls(){
-    const now=Date.now(),qm=qtyByPn(),itemBy=new Map(S.items.map(i=>[i.pn,i])),T={in:'入庫',out:'出庫',transfer:'移庫',adjust:'更正'};
+    const now=Date.now(),qm=qtyByPn(),itemBy=new Map(S.items.map(i=>[i.pn,i]));
     const sheets=[
       ['摘要',($('#rp-text').value||'').split('\n').map(x=>[x])],
-      ['庫存',[['料號','品名','儲位','路徑','數量','箱包換算','最後核對']].concat(S.stock.map(s=>[s.pn,(itemBy.get(s.pn)||{}).name||'',s.loc,pathOf(s.loc)||'',+s.qty||0,uTxt(itemBy.get(s.pn),s.qty),s.verifiedAt?ymd(s.verifiedAt):'']))],
+      ['庫存',[['料號','品名','儲位','路徑','數量','箱包換算','批號','最後核對']].concat(S.stock.map(s=>[s.pn,(itemBy.get(s.pn)||{}).name||'',s.loc,pathOf(s.loc)||'',+s.qty||0,uTxt(itemBy.get(s.pn),s.qty),lotTxt(s,itemBy.get(s.pn)),s.verifiedAt?ymd(s.verifiedAt):'']))],
       ['低庫存',[['料號','品名','目前總數','最低庫存']].concat(lowItems().map(i=>[i.pn,i.name||'',qm.get(i.pn)||0,+i.minQty]))],
       ['久未核對',[['儲位','路徑','筆數','天數']].concat(staleLocs().map(e=>[e.loc,pathOf(e.loc)||'',e.n,e.t?Math.floor((now-e.t)/DAY):'從未']))],
-      ['近期異動',[['時間','類型','料號','儲位','移入','數量','當時怎麼填','操作人','備註']].concat(S.moves.map(m=>[when(m.at),T[m.type]||m.type,m.pn,m.loc,m.to||'',+m.qty||0,m.qin||'',m.by||'',m.memo||'']))]];
+      ['近期異動',[['時間','類型','出庫原因','料號','儲位','移入','數量','批號','當時怎麼填','操作人','備註']].concat(S.moves.map(m=>[when(m.at),mvName(m),whyOf(m),m.pn,m.loc,m.to||'',+m.qty||0,lotSay(m.lots),m.qin||'',m.by||'',m.memo||'']))]];
+    const U=S.rep&&S.rep.use;if(U)sheets.push(['本月用量',[['原因','筆數','用量（已扣退料）']].concat(useSum(U.list).map(x=>[x.why,x.n,x.qty]))]);
     const c=v=>typeof v==='number'?`<Cell><Data ss:Type="Number">${v}</Data></Cell>`:`<Cell><Data ss:Type="String">${esc(String(v==null?'':v))}</Data></Cell>`;
     const xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+sheets.map(([n,rows])=>`<Worksheet ss:Name="${n}"><Table>${rows.map(r=>`<Row>${r.map(c).join('')}</Row>`).join('')}</Table></Worksheet>`).join('')+'</Workbook>';
     saveBlob('倉管週報-'+fstamp()+'.xls',new Blob([xml],{type:'application/vnd.ms-excel'}));
@@ -2903,11 +3011,11 @@ const mkQr=t=>{const mk=v=>{const q=qrcode(v,'M');q.addData(t);q.make();return q
 /* 標籤內容：儲位＝whs:L:儲位，料號＝whs:P:料號。儲位的格式不能改，貼在櫃子上的舊標籤才掃得到 */
 const QRPP='whs:P:',QRPNG=30,QRSHOW=30;
 const lblTxt=(k,c)=>(k==='P'?QRPP:QRP)+c;
-const lblSub=(k,c)=>{if(k!=='P')return [pathOf(c)||''];const i=itemOf(c)||{};return [i.name||'',i.spec||'']};
+const lblSub=(k,c)=>{if(k!=='P')return [pathOf(c)||''];const i=itemOf(c)||{},b=S.qr&&S.qr.lot&&S.qr.codes.length===1?'批號 '+S.qr.lot:'';return [b,i.name||'',i.spec||'']};
 const labelHtml=(k,c)=>`<div class="qrl"><div class="qrs">${mkQr(lblTxt(k,c)).createSvgTag({cellSize:4,margin:1,scalable:true})}</div><div class="qrt"><b>${esc(c)}</b>${lblSub(k,c).filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('<br>')}</div></div>`;
 function qrPanel(){
-  const {k,codes}=S.qr,P=k==='P',n=codes.length;
-  return `<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">${P?'料號':'儲位'} QR 標籤（${n}）</h2><button class="btn sm" data-act="qrClose">關閉</button></div><p class="small muted" style="margin:0 0 8px">${P?'貼在物料、盒子或架子上，用「掃碼」一掃就看到這個料號。':'貼在櫃子上，用「掃碼」一掃就開啟該儲位的核對畫面。'}${n>QRSHOW?`這裡先顯示前 ${QRSHOW} 張，列印會印全部 ${n} 張。`:''}</p><div class="qrgrid" style="max-height:48vh;overflow:auto${n===1?';grid-template-columns:minmax(0,220px);justify-content:center':''}">${codes.slice(0,QRSHOW).map(c=>labelHtml(k,c)).join('')}</div><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="qrPrint">列印</button>${n>QRPNG?'':`<button class="btn grow" data-act="qrPng">存成圖片</button>`}</div>${n>QRPNG?`<p class="small muted" style="margin:8px 0 0">超過 ${QRPNG} 張不能存成一張圖片，請按「列印」，在印表機那裡選「另存為 PDF」也可以。</p>`:''}</div>`;
+  const {k,codes}=S.qr,P=k==='P',n=codes.length,li=P&&n===1&&lotOn(itemOf(codes[0]))?itemOf(codes[0]):null,ln=li?[...new Set([...(S.qr.lot?[S.qr.lot]:[]),...lotNames(li.pn).map(x=>x.n).filter(x=>x!==LOT_OLD&&x!==LOT_NA)])].slice(0,8):[];
+  return `<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">${P?'料號':'儲位'} QR 標籤（${n}）</h2><button class="btn sm" data-act="qrClose">關閉</button></div><p class="small muted" style="margin:0 0 8px">${P?'貼在物料、盒子或架子上，用「掃碼」一掃就看到這個料號。':'貼在櫃子上，用「掃碼」一掃就開啟該儲位的核對畫面。'}${n>QRSHOW?`這裡先顯示前 ${QRSHOW} 張，列印會印全部 ${n} 張。`:''}</p><div class="qrgrid" style="max-height:48vh;overflow:auto${n===1?';grid-template-columns:minmax(0,220px);justify-content:center':''}">${codes.slice(0,QRSHOW).map(c=>labelHtml(k,c)).join('')}</div>${li?`<div class="title" style="margin-top:12px">要不要印批號</div><div class="chips"><button class="chip ${S.qr.lot?'':'on'}" data-act="qrLot" data-v="">不印</button>${ln.map(x=>`<button class="chip ${S.qr.lot===x?'on':''}" data-act="qrLot" data-v="${esc(x)}"><span class="mono">${esc(x)}</span></button>`).join('')||'<span class="small muted">還沒有批號，入庫後就會出現。</span>'}</div>`:''}<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="qrPrint">列印</button>${n>QRPNG?'':`<button class="btn grow" data-act="qrPng">存成圖片</button>`}</div>${n>QRPNG?`<p class="small muted" style="margin:8px 0 0">超過 ${QRPNG} 張不能存成一張圖片，請按「列印」，在印表機那裡選「另存為 PDF」也可以。</p>`:''}</div>`;
 }
 async function saveBlob(name,blob){
   if(PHONE()){const r=await phoneSave(name,blob);toast(r==='ok'?'已儲存 '+name:r==='cancel'?'已取消，沒有存檔':'存檔失敗，請再試一次',r==='fail'?'bad':'');return}
@@ -3052,12 +3160,15 @@ function renderXo(){
   else if(S.micAsk){kind='micask';key='micask';html=micAskHtml()}
   else if(S.vis){kind='vis';key='vis'+(S.vis.rev||0);html=visHtml(S.vis)}
   else if(S.ask){kind='ask';key='ask'+(S.ask.key||S.ask.pn);html=askHtml(S.ask)}
+  else if(S.ret){kind='ret';key='ret'+S.ret.rev+(S.ret.bad?'b':'')+(S.ret.busy?'w':'')+(S.ret.m?S.ret.m.id:'');html=retHtml()}
+  else if(S.lotv){kind='lotv';key='lotv'+S.lotv.rev+S.lotv.n+S.lotv.pn;html=lotvHtml(S.lotv)}
+  else if(S.mon){kind='mon';key='mon'+S.mon.rev+S.mon.ym;html=monHtml()}
   else if(S.rep){kind='rep';key='rep';html=`<div class="panel" role="dialog"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">週報</h2><button class="btn sm" data-act="repClose">關閉</button></div><textarea id="rp-text" class="plain" style="min-height:260px">${esc(S.rep.text)}</textarea><div class="row" style="margin-top:12px">${canShare()?`<button class="btn primary grow" data-act="repShare">分享…</button>`:''}<button class="btn ${canShare()?'':'primary'} grow" data-act="repCopy">複製</button><button class="btn grow" data-act="repPrint">列印／PDF</button></div><button class="btn" style="width:100%;margin-top:8px" data-act="repXls">匯出 Excel（多個工作表）</button></div>`}
-  else if(S.qr){kind='qr';key='qr'+S.qr.k+S.qr.codes.join('|');html=qrPanel()}
+  else if(S.qr){kind='qr';key='qr'+S.qr.k+S.qr.codes.join('|')+(S.qr.rev||0);html=qrPanel()}
   else if(S.qrs){kind='qrs';key='qrs'+(S.qrs.mode||'')+'|'+(S.qrs.miss||'');html=qrsHtml()}
   if(!kind){if(el.dataset.k){qrStop();el.hidden=true;el.innerHTML='';el.dataset.k='';el.style.background=''}return}
   el.style.background=(kind==='login'||kind==='blocked')?'var(--bg)':'';
-  el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;
+  el.hidden=false;if(el.dataset.k===key)return;el.dataset.k=key;el.innerHTML=html;if(kind==='ret')retLive();
   const f=el.querySelector('#pin-in,#bk-to');if(f)setTimeout(()=>f.focus(),50);
 }
 
@@ -3109,16 +3220,16 @@ Object.assign(A,{
     const bom=[...per].map(([p,q])=>({pn:p,qty:q})),memoIn='組裝：'+bom.map(b=>`${b.pn}×${b.qty*N}`).join('、'),by=who(),now=Date.now();
     const ex=S.items.find(x=>x.pn===pn);
     if(!askNew('asmGo',pn,name,noPn,!ex))return;
-    const had=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)?.qty||0);
+    const had=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)?.qty||0),LI=lotInForm(ex,a.lot),grp=newRid();if(LI.err)return bad(LI.err);
     let R;const ok=await w(async()=>{
       const docs=!ex?[{p:'items/'+sid(pn),d:{pn,name,type:a.type,...(noPn?{noPn:true}:{}),defLoc:loc,storedAt:now,...(a.save?{bom}:{})}}]:a.save?[{p:'items/'+ex.id,m:'update',d:{bom}}]:[];
-      const units=[...need].map(([k,q])=>{const [p,l]=k.split('\u0001');return {ops:[{pn:p,loc:l,d:-q}],moves:[{type:'out',pn:p,loc:l,qty:q,by,at:now,memo:'組裝 → '+pn+' ×'+N}]}});
+      const units=[...need].map(([k,q])=>{const [p,l]=k.split('\u0001');return {ops:[{pn:p,loc:l,d:-q}],moves:[{type:'out',pn:p,loc:l,qty:q,by,at:now,why:'生產用料',grp,mk:{pn,q:N},lotOp:0,memo:'組裝 → '+pn+' ×'+N}]}});
       /* 零件少的時候，扣料和產出在同一筆交易：要嘛全部成功、要嘛全部不動 */
-      const outU={ops:[{pn,loc,d:N}],moves:[{type:'in',pn,loc,qty:N,by,at:now+1,memo:memoIn}],docs};
-      if(units.length<TX_MAX){const u0={ops:[],moves:[],docs};for(const u of units){u0.ops.push(...u.ops);u0.moves.push(...u.moves)}u0.ops.push(...outU.ops);u0.moves.push(...outU.moves);R=await stockPost('assemble',[u0],{label:`組裝 ${pn} × ${N}`})}
-      else R=await stockPost('assemble',[...units,outU],{label:`組裝 ${pn} × ${N}`});
+      const outU={ops:[{pn,loc,d:N,...LI.op}],moves:[{type:'in',pn,loc,qty:N,by,at:now+1,grp,lotOp:0,memo:memoIn}],docs};
+      if(units.length<TX_MAX){const u0={ops:[],moves:[],docs};for(const u of [...units,outU]){const k=u0.ops.length;u0.ops.push(...u.ops);u0.moves.push(...u.moves.map(m=>({...m,lotOp:k})))}R=await stockPost('assemble',[u0],{rid:grp,label:`組裝 ${pn} × ${N}`})}
+      else R=await stockPost('assemble',[...units,outU],{rid:grp,label:`組裝 ${pn} × ${N}`});
     });
-    if(ok){S.asm=null;setDone(doneT(R,'生產入庫'),[`${pn}　＋${fmt(N)}`,`${loc}：${fmt(had)} → ${fmt(had+N)}`,'用掉：'+[...need].map(([k,q])=>k.split('\u0001')[0]+' −'+fmt(q)).join('、'),ex?'':'已在主檔新增這個料號'],pn)}
+    if(ok){S.asm=null;setDone(doneT(R,'生產入庫'),[`${pn}　＋${fmt(N)}`,LI.say,`${loc}：${fmt(had)} → ${fmt(had+N)}`,'用掉：'+[...need].map(([k,q])=>k.split('\u0001')[0]+' −'+fmt(q)).join('、'),ex?'':'已在主檔新增這個料號'],pn)}
   },
 });
 document.addEventListener('input',e=>{
@@ -3180,13 +3291,14 @@ function backStep(){
   const c=(k,a)=>{if(S[k]){A[a]();return true}return false};
   if(DD.id&&!$('#dd').hidden){ddClose();return true}
   if(c('exit','exitCancel'))return true;
-  if(c('pin','pinCancel')||c('aiAsk','aiNo')||c('micAsk','micNo')||(S.mic&&(micEnd(true),true))||c('ask','askNo')||c('vis','visClose')||c('qrs','qrScanClose')||c('qr','qrClose')||c('rep','repClose')||c('bulk','bulkCancel'))return true;
+  if(c('pin','pinCancel')||c('aiAsk','aiNo')||c('micAsk','micNo')||(S.mic&&(micEnd(true),true))||c('ask','askNo')||c('vis','visClose')||c('qrs','qrScanClose')||c('qr','qrClose')||c('ret','retClose')||c('lotv','lotvClose')||c('mon','monClose')||c('rep','repClose')||c('bulk','bulkCancel'))return true;
   if(c('guide','closeGuide')||c('pic','closePhoto')||c('map','closeMap')||c('reply','closeReply')||c('chk','closeCheck')||c('scan','closeScan'))return true;
   if(S.tab==='setup'&&S.set==='plan'){
     if(S.fs){A.fsClose();return true}
     if(S.plEdit){A.plEditOff();return true}
     const pl=S.pl;if(pl&&pl.isCab){A.cabBack();return true}
   }
+  if(S.tab==='move'&&S.trOn){A.trBack();return true}
   if(S.tab==='items'&&(S.newItem||S.editItem)){A.itemBack();return true}
   if(S.tab==='setup'&&S.set){A.setBack();return true}
   if(S.tab!=='find'){A.tab({tab:'find'});return true}
@@ -3240,13 +3352,20 @@ function bomOf(it){return it&&Array.isArray(it.bom)?it.bom.filter(b=>b&&b.pn&&(p
 function bomHas(pn,target,d){if(d>8)return true;if(pn===target)return true;const it=S.items.find(i=>i.pn===pn);return bomOf(it).some(b=>bomHas(b.pn,target,d+1))}
 /* @@BOM-BEGIN ---------- BOM 拆解出庫：算出每個零件要從哪個儲位扣多少 ---------- */
 function bomNeed(bom,N){const m=new Map();(bom||[]).forEach(b=>{const q=(parseInt(b.qty,10)||0)*N;if(b&&b.pn&&q>0)m.set(b.pn,(m.get(b.pn)||0)+q)});return m}
-function bomAlloc(bom,N,stock){
+function bomAlloc(bom,N,stock,lotFn){
   /* 每個零件：先找「一個儲位就夠用」的（放最久的優先），都不夠才從放最久的開始分幾個儲位扣；總數不夠就列進 short，不扣 */
   const take=[],short=[];
   for(const [pn,need] of bomNeed(bom,N)){
     const rows=stock.filter(s=>s.pn===pn&&(+s.qty||0)>0).sort((a,b)=>((+a.since||0)-(+b.since||0))||String(a.loc).localeCompare(String(b.loc)));
     const have=rows.reduce((t,s)=>t+(+s.qty||0),0);
     if(have<need){short.push({pn,need,have});continue}
+    /* 有開批號的零件：跨儲位從最早的批開始扣 */
+    const ls=lotFn?rows.flatMap(s=>(lotFn(pn,s.loc,+s.qty||0)||[]).map(x=>({loc:s.loc,q:x.q,at:x.at||0}))):[];
+    if(ls.length){
+      ls.sort((a,b)=>a.at-b.at);let left=need;const m=new Map();
+      for(const x of ls){if(left<=0)break;const q=Math.min(left,x.q);m.set(x.loc,(m.get(x.loc)||0)+q);left-=q}
+      if(!left){for(const [loc,qty] of m)take.push({pn,loc,qty});continue}
+    }
     const one=rows.find(s=>(+s.qty||0)>=need);
     if(one){take.push({pn,loc:one.loc,qty:need});continue}
     let left=need;for(const s of rows){if(left<=0)break;const q=Math.min(left,+s.qty||0);take.push({pn,loc:s.loc,qty:q});left-=q}
@@ -3255,13 +3374,13 @@ function bomAlloc(bom,N,stock){
 }
 function bomUnits(take,mv,max){
   /* 項目不多（≤ max）時全部放同一筆交易：要嘛全部扣成功、要嘛全部不動 */
-  const u=t=>({ops:t.map(x=>({pn:x.pn,loc:x.loc,d:-x.qty})),moves:t.map(x=>({type:'out',pn:x.pn,loc:x.loc,qty:x.qty,...mv}))});
+  const u=t=>({ops:t.map(x=>({pn:x.pn,loc:x.loc,d:-x.qty})),moves:t.map((x,i)=>({type:'out',pn:x.pn,loc:x.loc,qty:x.qty,...mv,...(mv&&mv.grp?{lotOp:i}:{})}))});
   if(take.length<=max)return take.length?[u(take)]:[];
   const by=new Map();take.forEach(x=>{if(!by.has(x.pn))by.set(x.pn,[]);by.get(x.pn).push(x)});
   const out=[];for(const g of by.values())for(let i=0;i<g.length;i+=max)out.push(u(g.slice(i,i+max)));
   return out;
 }
-function prodPlan(bom,N,bomFn,stock,how){
+function prodPlan(bom,N,bomFn,stock,how,lotFn){
   /* 生產：算出要從庫存扣哪些料。零件本身有 BOM（半成品）時，依 how[料號] 決定：
      auto＝先扣現有的，不夠再用它的零件現做；stock＝只扣現有的；make＝全部用零件現做 */
   const avail=new Map();stock.forEach(s=>{const q=+s.qty||0;if(q>0)avail.set(s.pn,(avail.get(s.pn)||0)+q)});
@@ -3280,7 +3399,7 @@ function prodPlan(bom,N,bomFn,stock,how){
   };
   for(const [pn,q] of bomNeed(bom,N))need(pn,q,[]);
   if(err)return {err,take:[],short:[],made:[],choices};
-  const {take,short}=bomAlloc([...use].map(([pn,qty])=>({pn,qty})),1,stock);
+  const {take,short}=bomAlloc([...use].map(([pn,qty])=>({pn,qty})),1,stock,lotFn);
   return {err:'',take,short,made:[...made].map(([pn,qty])=>({pn,qty})),choices};
 }
 /* @@BOM-END */
@@ -3300,7 +3419,7 @@ function xbomHtml(){
   if(on){
     if(!N)body=`<p class="small muted" style="margin:6px 0 0">輸入數量後，這裡會列出每個零件要從哪個儲位扣多少。</p>`;
     else{
-      const {take,short}=bomAlloc(bomOf(it),N,S.stock),nm=pn=>esc((S.items.find(i=>i.pn===pn)||{}).name||'');
+      const {take,short}=bomAlloc(bomOf(it),N,S.stock,lotFn),nm=pn=>esc((S.items.find(i=>i.pn===pn)||{}).name||'');
       body=`<div class="list" style="margin-top:6px">${take.map(x=>`<div class="small" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　扣 <b>${fmt(x.qty)}</b> ← <span class="loc">${esc(x.loc)}</span></div>`).join('')}${short.map(x=>`<div class="small st-bad" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　需要 ${fmt(x.need)}，全部只有 ${fmt(x.have)}，不夠</div>`).join('')}</div>`+
         (short.length?`<p class="small st-bad" style="margin:6px 0 0">零件不夠時不會出庫，也不會只扣一部分。</p>`:`<p class="small muted" style="margin:6px 0 0">成品 ${esc(it.pn)} 本身的庫存不會動。</p>`);
     }
@@ -3382,7 +3501,7 @@ Object.assign(A,{
       const first=[];
       if(newLoc)first.push(newLoc);
       if(!tgt)first.push({p:'items/'+nid,d:{...noId(i),...fields,pn:np,noPn:false,was:wasNew(i,null,np)}});
-      else{const bc=[...new Set([...bcList(tgt.barcode),...bcList(fields.barcode)])].join(', ');first.push({p:'items/'+tgt.id,m:'update',d:{was:wasNew(i,tgt,np),...(bc!==(tgt.barcode||'')?{barcode:bc}:{}),...(ph&&!tgt.ph?{ph:true}:{})}})}
+      else{const bc=[...new Set([...bcList(tgt.barcode),...bcList(fields.barcode)])].join(', ');first.push({p:'items/'+tgt.id,m:'update',d:{was:wasNew(i,tgt,np),...(bc!==(tgt.barcode||'')?{barcode:bc}:{}),...(ph&&!tgt.ph?{ph:true}:{}),...(i.lotOn&&!tgt.lotOn?{lotOn:true}:{})}})}
       if(ph&&(!tgt||!tgt.ph))first.push({p:'photos/'+nid,d:ph});
       const last=S.counts.filter(c=>c.pn===i.pn&&c.status==='pending').map(c=>({p:'counts/'+c.id,m:'update',d:{pn:np}}));
       /* 別的 BOM 用到它的也要跟著改，不然會指到不存在的料號 */
@@ -3391,7 +3510,8 @@ Object.assign(A,{
       await stockPost('rename',[{ops:[],docs:first},...rows.map(r=>{
         const ex=S.stock.find(x=>x.pn===np&&x.loc===r.loc);
         const since=Math.min(+r.since||Date.now(),ex?(+ex.since||Date.now()):Infinity);
-        return {ops:[{pn:r.pn,loc:r.loc,set:0,exp:+r.qty||0},{pn:np,loc:r.loc,d:+r.qty||0,x:{since}}]};
+        const lt=i.lotOn?{lt:1,keep:1}:{};
+        return {ops:[{pn:r.pn,loc:r.loc,set:0,exp:+r.qty||0,...lt},{pn:np,loc:r.loc,d:+r.qty||0,...lt,lot:{from:0},x:{since}}]};
       }),{ops:[],docs:last,moves:[{type:'adjust',pn:np,loc:rows[0]?rows[0].loc:'—',from:0,qty:0,memo:'改料號：'+(i.noPn?i.name:i.pn)+' → '+np}]}],{online:true,label:'改料號 '+i.pn+' → '+np});
       PH.delete(oid);PH.delete(nid);
     });
@@ -3419,7 +3539,7 @@ Object.assign(A,{
     const un=uClean('ei');if(!un)return;
     if(!tgt&&!askNew('saveItem',i.pn,'',false,false,dl))return;
     const newLoc=!tgt&&locMiss(dl)?{p:'locations/'+sid(dl),d:{code:dl,zone:type}}:null;
-    const fields={name:s('einame'),type,supplier:s('eisup'),owner:s('eiown'),defLoc:dl,note:s('eidesc'),spec:s('eispec'),minQty:mq,barcode:bcs.join(', '),bom,...un};
+    const fields={name:s('einame'),type,supplier:s('eisup'),owner:s('eiown'),defLoc:dl,note:s('eidesc'),spec:s('eispec'),minQty:mq,barcode:bcs.join(', '),bom,...un,...(!!f.eilot!==!!i.lotOn?{lotOn:!!f.eilot}:{})};
     const ok=np?await renamePn(i,np,tgt,fields,newLoc):await w(async()=>{if(newLoc)await db.doc(newLoc.p).set(newLoc.d);await db.doc('items/'+d.id).update(fields)});
     if(!ok)return;
     editDone();render();scrollTo(0,0);toast(tgt?'已合併到 '+np:np?`已改成 ${np}`:'已儲存');
@@ -3435,10 +3555,10 @@ Object.assign(A,{
       const U=uForm('x'),memo=(S.form.xmemo||'').trim();
       if(uChg('x'))return;if(!U.ok||U.n<1)return bad('數量請輸入 1 以上的整數。');if(U.n>QMAX)return bad(QBIG+'。');
       if(isOff(it))return bad(`${pn} 已停用，不能按 BOM 出庫。`);
-      const N=U.n,{take,short}=bomAlloc(bomOf(it),N,S.stock);
+      const N=U.n,{take,short}=bomAlloc(bomOf(it),N,S.stock,lotFn);
       if(short.length)return bad('零件不夠，這次沒有出庫：'+short.map(x=>`${x.pn} 需要 ${fmt(x.need)}、只有 ${fmt(x.have)}`).join('；'));
-      let R;
-      const ok=await w(async()=>{R=await stockPost('bom',bomUnits(take,{memo:`BOM 出庫 ${pn} ×${N}`+(U.typed?'，填 '+U.typed:'')+(memo?'・'+memo:'')},TX_MAX),{label:`BOM 出庫 ${pn} × ${N}`})});
+      let R;const grp=newRid();
+      const ok=await w(async()=>{R=await stockPost('bom',bomUnits(take,{why:'生產用料',grp,mk:{pn,q:N},memo:`BOM 出庫 ${pn} ×${N}`+(U.typed?'，填 '+U.typed:'')+(memo?'・'+memo:'')},TX_MAX),{rid:grp,label:`BOM 出庫 ${pn} × ${N}`})});
       if(ok){xClear();setDone(doneT(R,'BOM 出庫'),[`${pn} × ${fmt(N)}（按 BOM 扣零件）`,...take.map(x=>`${x.pn}　−${fmt(x.qty)}　${x.loc}`)],pn)}
       return;
     }
@@ -3459,7 +3579,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;if(!t||!t.dataset)return;
   if(t.dataset.bomr!==undefined){const r=(S.form[t.dataset.bomk]||[])[+t.dataset.bomr];if(r)r[t.dataset.bomf]=t.value;const n=t.dataset.bomf==='pn'&&document.querySelector(`[data-bomn="${t.dataset.bomr}"]`);if(n){const x=itemOf(norm(t.value));n.innerHTML=x?`${esc(x.name||'')}・現有 ${fmt(totOf(x.pn))}`:t.value?'<span class="st-warn">主檔沒有這個料號</span>':''}return}
-  if(/^x-(pn|qty(-[bp])?|to)$/.test(t.id))setTimeout(xLive,0);
+  if(/^x-(pn|qty(-[bp])?|to|lot-\d+)$/.test(t.id))setTimeout(xLive,0);
 });
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='qr-man'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();A.qrManual()}});
 
@@ -3472,7 +3592,7 @@ function prodPlanHtml(a){
   const it=prodItem(a);if(!it)return '';
   const qs=String(a.qty||'').trim(),N=/^\d+$/.test(qs)&&+qs>0?+qs:0;
   if(!N)return `<p class="small muted">輸入「做幾個」後，這裡會列出要扣哪些料。</p>`;
-  const P=prodPlan(bomOf(it),N,prodBomFn,S.stock,a.how||{}),nm=pn=>esc((S.items.find(i=>i.pn===pn)||{}).name||'');
+  const P=prodPlan(bomOf(it),N,prodBomFn,S.stock,a.how||{},lotFn),nm=pn=>esc((S.items.find(i=>i.pn===pn)||{}).name||'');
   if(P.err)return `<p class="small st-bad">${esc(P.err)}</p>`;
   const sel=P.choices.map(pn=>{const have=S.stock.filter(s=>s.pn===pn).reduce((t,s)=>t+(+s.qty||0),0);return `<label for="ph-${esc(sid(pn))}"><span class="pn">${esc(pn)}</span> ${nm(pn)}（半成品，現有 ${fmt(have)}）</label><select id="ph-${esc(sid(pn))}" data-how="${esc(pn)}">${Object.entries(PROD_HOW).map(([k,t])=>`<option value="${k}" ${((a.how||{})[pn]||'auto')===k?'selected':''}>${t}</option>`).join('')}</select>`}).join('');
   return sel+`<div class="list" style="margin-top:8px">${P.take.map(x=>`<div class="small" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　扣 <b>${fmt(x.qty)}</b> ← <span class="loc">${esc(x.loc)}</span></div>`).join('')}${P.short.map(x=>`<div class="small st-bad" style="padding:3px 0"><span class="pn">${esc(x.pn)}</span> ${nm(x.pn)}　需要 ${fmt(x.need)}，全部只有 ${fmt(x.have)}，不夠</div>`).join('')}</div>`
@@ -3491,18 +3611,19 @@ function prodLive(){const e=$('#prod-plan');if(e&&S.asm)e.innerHTML=prodPlanHtml
     if(isOff(it))return bad(`${it.pn} 已停用，不能再生產。`);
     const N=parseInt(a.qty,10);if(!(N>=1)||!/^\d+$/.test(String(a.qty).trim()))return bad('做幾個請輸入 1 以上的整數。');if(N>QMAX)return bad(QBIG+'。');
     const loc=norm(a.loc);if(!S.locs.some(l=>l.code===loc))return bad('請選一個存在的儲位，做好的要放在那裡。');
-    const P=prodPlan(bomOf(it),N,prodBomFn,S.stock,a.how||{});
+    const P=prodPlan(bomOf(it),N,prodBomFn,S.stock,a.how||{},lotFn);
     if(P.err)return bad(P.err);
     if(P.short.length)return bad('料不夠，這次沒有生產：'+P.short.map(x=>`${x.pn} 需要 ${fmt(x.need)}、只有 ${fmt(x.have)}`).join('；'));
     if(!P.take.length)return bad('沒有要扣的料，請檢查 BOM。');
     const had=+(S.stock.find(s=>s.pn===it.pn&&s.loc===loc)?.qty||0);
     const pn=it.pn,mk=P.made.length?'（現做 '+P.made.map(x=>x.pn+'×'+x.qty).join('、')+'）':'';
-    const outU={ops:[{pn,loc,d:N}],moves:[{type:'in',pn,loc,qty:N,memo:'生產入庫：'+P.take.map(x=>x.pn+'×'+x.qty).join('、')+mk}]};
-    const parts=bomUnits(P.take,{memo:`生產 → ${pn} ×${N}`+mk},TX_MAX);
+    const LI=lotInForm(it,a.lot),grp=newRid();if(LI.err)return bad(LI.err);
+    const outU={ops:[{pn,loc,d:N,...LI.op}],moves:[{type:'in',pn,loc,qty:N,grp,lotOp:0,memo:'生產入庫：'+P.take.map(x=>x.pn+'×'+x.qty).join('、')+mk}]};
+    const parts=bomUnits(P.take,{why:'生產用料',grp,mk:{pn,q:N},memo:`生產 → ${pn} ×${N}`+mk},TX_MAX);
     /* 扣料＋入庫加起來不超過一筆交易的上限時，全部放同一筆：要嘛全部成功、要嘛全部不動 */
-    const units=P.take.length+1<=TX_MAX?[{ops:[...parts[0].ops,...outU.ops],moves:[...parts[0].moves,...outU.moves]}]:[...parts,outU];
-    let R;const ok=await w(async()=>{R=await stockPost('produce',units,{label:`生產 ${pn} × ${N}`})});
-    if(ok){S.asm=null;setDone(doneT(R,'生產入庫'),[`${pn}　＋${fmt(N)}`,`${loc}：${fmt(had)} → ${fmt(had+N)}`,'用掉：'+P.take.map(x=>`${x.pn} −${fmt(x.qty)}`).join('、')+mk],pn)}
+    const units=P.take.length+1<=TX_MAX?[{ops:[...parts[0].ops,...outU.ops],moves:[...parts[0].moves,...outU.moves.map(m=>({...m,lotOp:parts[0].ops.length}))]}]:[...parts,outU];
+    let R;const ok=await w(async()=>{R=await stockPost('produce',units,{rid:grp,label:`生產 ${pn} × ${N}`})});
+    if(ok){S.asm=null;setDone(doneT(R,'生產入庫'),[`${pn}　＋${fmt(N)}`,LI.say,`${loc}：${fmt(had)} → ${fmt(had+N)}`,'用掉：'+P.take.map(x=>`${x.pn} −${fmt(x.qty)}`).join('、')+mk],pn)}
   };
 }
 document.addEventListener('change',e=>{const t=e.target,a=S.asm;if(!a||!t||!t.dataset||t.dataset.how===undefined)return;a.how=a.how||{};a.how[t.dataset.how]=t.value;prodLive()});
@@ -3650,7 +3771,7 @@ Object.assign(A,{
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.mic)micEnd(true)});
 
 /* ---------- 角色：不能用的按鈕先收起來，不要等按了才說不行 ---------- */
-const RO_HIDE=[...WRITE].filter(k=>!['login','loginReset','pqSend','cabOpen','memActive','memAdd'].includes(k)).concat('newItem','editItem','bulkOpen','planEdit','scanStorePhoto','chkStep','dTemplate','openAsm','mphotoDel','plEditOn','cabOpen');
+const RO_HIDE=[...WRITE].filter(k=>!['login','loginReset','pqSend','cabOpen','memActive','memAdd'].includes(k)).concat('newItem','editItem','bulkOpen','planEdit','scanStorePhoto','chkStep','dTemplate','openAsm','retOpen','trGo','mphotoDel','plEditOn','cabOpen');
 {
   const q=(L,p)=>L.map(k=>`body.${p} [data-act="${k}"]`).join(','),st=document.createElement('style');
   st.textContent=`${q(RO_HIDE,'ro')},body.ro label[for="d-imp"],body.ro label[for="d-csv"],body.ro label[for="p-bg"],body.ro label[for="i-pic"]{display:none!important}${q([...ADMIN],'wh')}{opacity:.45}`;
@@ -3674,6 +3795,350 @@ function watchMe(onAdmin){
     S.me.role=r;render();toast(`你的權限改成「${ROLE_TXT[r]||r}」了`);if(r==='admin')onAdmin();
   },()=>{});
 }
+
+/* ================= 批號、出庫原因、退料、缺料試算 ================= */
+const lotOn=it=>!!(it&&it.lotOn);
+/* 這個料號在這個儲位有哪幾批（最早的在前面），總數一定等於庫存 */
+function lotsAt(pn,loc,q){
+  const n=q!=null?+q||0:+(S.stock.find(s=>s.pn===pn&&s.loc===loc)||{}).qty||0;if(n<=0)return [];
+  let d=S.lots.get(stockKey(pn,loc));
+  if(!d)for(const w of [...wasOf(itemOf(pn))].reverse())if(!itemOf(w)){const e=S.lots.get(stockKey(w,loc));if(e&&(e.lots||[]).length){d=e;break}}/* 舊版改料號不會搬批號，從最近用過的料號找回來 */
+  return lotFix(d,n);
+}
+const lotFn=(pn,loc,q)=>lotOn(itemOf(pn))?lotsAt(pn,loc,q):null;
+const lotSay=l=>(l||[]).map(x=>x.n+' × '+fmt(x.q)).join('、');
+const lotTxt=(s,it)=>lotOn(it)?lotSay(lotsAt(s.pn,s.loc,+s.qty)):'';
+const lotLine=(s,it)=>{if(!lotOn(it))return '';const l=lotsAt(s.pn,s.loc,+s.qty);if(!l.length)return '';return `<br><span class="small lotl">批號：${l.slice(0,4).map(x=>`<span class="mono">${esc(x.n)}</span> ${fmt(x.q)}`).join('、')}${l.length>4?`…共 ${l.length} 批`:''}</span>`};
+const lotDay=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return p(d.getFullYear()%100)+p(d.getMonth()+1)+p(d.getDate())};
+const lotName=s=>String(s||'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
+/* 這個料號用過的批號（目前還有庫存的），最近的在前面 */
+function lotNames(pn){const m=new Map();S.stock.filter(s=>s.pn===pn).forEach(s=>lotsAt(pn,s.loc,+s.qty).forEach(x=>{const o=m.get(x.n);if(!o||o.at<x.at)m.set(x.n,x)}));return [...m.values()].sort((a,b)=>b.at-a.at)}
+const lotTop=(pn,d)=>lotNames(pn).reduce((m,x)=>{const r=x.n.startsWith(d+'-')?+x.n.slice(d.length+1):0;return r>m?r:m},0);
+function lotInHtml(id,it,val,attr,act){
+  const d=lotDay(),names=lotNames(it.pn).filter(x=>x.n!==LOT_OLD&&x.n!==LOT_NA).slice(0,4);
+  return `<label for="${id}">批號</label><input id="${id}" type="text" ${attr} autocomplete="off" autocapitalize="characters" maxlength="30" placeholder="留空就自動編號" value="${esc(val||'')}">
+    <div class="hint">沒填會用日期自動編，例如 ${lotNo(d,lotTop(it.pn,d)+1)}</div>${names.length?`<div class="chips lotc">${names.map(x=>`<button type="button" class="chip" data-act="${act}" data-v="${esc(x.n)}"><span class="mono">${esc(x.n)}</span></button>`).join('')}</div>`:''}`;
+}
+let LASTLOT='';
+function lotInForm(it,val){
+  if(!lotOn(it))return {op:{},say:''};
+  const n=lotName(val);LASTLOT='';
+  if(n.includes('|')||n.length>30)return {err:'批號最多 30 個字，不能用「|」。',op:{},say:''};
+  if(n)return {op:{lot:{n}},say:'批號：'+n};
+  const d=lotDay();
+  return {op:{lot:{auto:d,min:lotTop(it.pn,d)}},get say(){return LASTLOT?'批號：'+LASTLOT:'批號：連上網路後自動編號'}};
+}
+/* 出庫、移庫：自動從最早的扣，也可以指定一批或分幾批 */
+const xlotClear=()=>{Object.keys(S.form).forEach(k=>{if(/^xlq:/.test(k))delete S.form[k]});S.form.xlm=''};
+const xlotRows=()=>{const f=S.form,pn=norm(f.xpn);return xbomOn()||!f.xloc||!lotOn(itemOf(pn))?[]:lotsAt(pn,f.xloc)};
+const lotCutSay=(l,n)=>lotSay(lotCut(l.map(x=>({...x})),n));
+function xlotLive(){
+  const e=$('#x-lotw');if(!e)return;const f=S.form,l=xlotRows(),pn=norm(f.xpn);
+  if(f.xlk!==pn+'|'+f.xloc){f.xlk=pn+'|'+f.xloc;xlotClear()}
+  if(f.xlm&&f.xlm!=='*'&&!l.some(x=>x.n===f.xlm))f.xlm='';if(f.xlm==='*'&&l.length<2)f.xlm='';
+  const sg=l.length?JSON.stringify([f.xlk,l,f.xlm]):'';
+  if(e.dataset.sg!==sg){
+    e.dataset.sg=sg;
+    const c=(v,t,s)=>`<button type="button" class="chip ${(f.xlm||'')===v?'on':''}" data-act="xlotM" data-v="${esc(v)}">${t}${s?`<span class="small muted">${s}</span>`:''}</button>`;
+    e.innerHTML=!l.length?'':`<label style="display:block;margin-top:14px">批號</label><div class="chips">${c('','自動，最早的先出')}${l.map(x=>c(x.n,`<span class="mono">${esc(x.n)}</span>`,'有 '+fmt(x.q))).join('')}${l.length>1?c('*','分幾批拿'):''}</div>${f.xlm==='*'?l.map((x,i)=>`<div class="row lotq"><label class="grow" for="x-lot-${i}"><span class="mono">${esc(x.n)}</span> <span class="small muted">有 ${fmt(x.q)}</span></label><input id="x-lot-${i}" type="text" inputmode="numeric" data-k="xlq:${esc(x.n)}" autocomplete="off" placeholder="0" value="${esc(f['xlq:'+x.n]||'')}"></div>`).join(''):''}<div class="hint" id="x-lots" role="status"></div>`;
+  }
+  const h=$('#x-lots');if(!h)return;const n=uForm('x').n,r=xlotGet(pn,f.xloc,n);h.className='hint'+(n&&r.err?' bad':'');h.textContent=!n?'':r.err||'會扣：'+r.say;
+}
+function xlotGet(pn,loc,qty){
+  const f=S.form,l=xlotRows();if(!l.length)return {op:{},say:''};
+  if(!f.xlm)return {op:{},say:lotCutSay(l,qty)};
+  if(f.xlm!=='*'){const x=l.find(x=>x.n===f.xlm);if(!x)return {err:'請重新選批號。'};return x.q<qty?{err:`批號 ${x.n} 只有 ${fmt(x.q)}，不夠 ${fmt(qty)}。可以選「分幾批拿」。`}:{op:{lot:{list:[{n:x.n,q:qty}]}},say:lotSay([{n:x.n,q:qty}])}}
+  const g=[];
+  for(const x of l){const v=String(f['xlq:'+x.n]||'').trim();if(v==='')continue;if(!/^\d+$/.test(v))return {err:`批號 ${x.n} 的數量請填整數。`};if(+v>x.q)return {err:`批號 ${x.n} 只有 ${fmt(x.q)}。`};if(+v)g.push({n:x.n,q:+v})}
+  const s=lotSum(g);if(s!==qty)return {err:`各批加起來是 ${fmt(s)}，要和數量 ${fmt(qty)} 一樣。`};
+  return {op:{lot:{list:g}},say:lotSay(g)};
+}
+/* 料號資料裡的開關 */
+const lotSet=k=>{const on=!!S.form[k+'lot'];return `<div class="title" style="margin:16px 0 0">批號</div><p class="small muted" style="margin:2px 0 6px">打開後，入庫會記批號，之後查得到每一批去了哪裡。${k==='ei'?'現有庫存會標成「舊批」，更早的來源查不到。':''}</p><div class="seg"><button type="button" class="${on?'':'on'}" data-act="lotSw" data-k="${k}" data-v="">不記批號</button><button type="button" class="${on?'on':''}" data-act="lotSw" data-k="${k}" data-v="1">要記批號</button></div>`};
+/* 備份：批號明細跟著每筆庫存走；退料累計和自動編號另外放 */
+function lotExport(out,docs){
+  const by=new Map(docs.map(x=>[x.id,x.d])),im=new Map((out.data.items||[]).map(x=>[x.d.pn,x.d]));
+  (out.data.stock||[]).forEach(x=>{
+    const it=im.get(x.d.pn);if(!lotOn(it)||!(+x.d.qty>0))return;
+    let d=by.get('lot_'+stockKey(x.d.pn,x.d.loc));if(!d)for(const w of [...wasOf(it)].reverse())if(!im.has(w)){const e=by.get('lot_'+stockKey(w,x.d.loc));if(e&&(e.lots||[]).length){d=e;break}}
+    x.d.lots=lotFix(d,+x.d.qty);
+  });
+  out.metaX=docs.filter(x=>/^(ret|lotn)_/.test(x.id));
+}
+async function lotImport(L){
+  for(const x of Array.isArray(L)?L:[]){
+    if(!x||!x.d||!/^(ret|lotn)_/.test(x.id||''))continue;
+    const c=await db.doc('meta/'+x.id).get(),o=c.exists?c.data():null,big=d=>String(d.d||'')+String(d.n||0).padStart(6,'0');
+    if(!o||(/^ret/.test(x.id)?(+x.d.total||0)>(+o.total||0):big(x.d)>big(o)))await db.doc('meta/'+x.id).set(x.d);
+  }
+}
+/* 「取代」匯入：舊的退料累計要一起清掉，不然備份裡的出庫會變成不能退 */
+async function lotWipe(){const s=await db.collection('meta').get();for(const x of s.docs)if(/^ret_/.test(x.id))await db.doc('meta/'+x.id).delete()}
+
+/* ---- 查異動：雲端用條件查，本機直接篩 ---- */
+async function mvFind(w,local){
+  if(db.cloud){let q=db.collection('moves');w.forEach(([a,b,c])=>q=q.where(a,b,c));/* 一定要問雲端：斷線時預設會回空的，看起來像沒紀錄 */return (await withTimeout(q.get({source:'server'}),12000)).docs.map(d=>({id:d.id,...d.data()}))}
+  return (await db.collection('moves').get()).docs.map(d=>({id:d.id,...d.data()})).filter(local);
+}
+const chunk=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r};
+
+/* ---- 查一批的來去 ---- */
+async function lotLoad(v){
+  try{
+    const it=v.pn&&itemByPn(v.pn),names=v.pn?[v.pn,...wasOf(it)].map(p=>p+'|'+v.n):[v.n];
+    let L=[];for(const c of chunk(names.slice(0,30),10))L.push(...await mvFind([['lotk','array-contains-any',c]],m=>(m.lotk||[]).some(k=>c.includes(k))));
+    L=[...new Map(L.map(m=>[m.id,m])).values()].sort((a,b)=>a.at-b.at);
+    const gs=[...new Set(L.filter(m=>m.grp).map(m=>m.grp))],G=[];
+    for(const c of chunk(gs.slice(-60),10))G.push(...await mvFind([['grp','in',c]],m=>c.includes(m.grp)));
+    if(S.lotv!==v)return;v.list=L;v.sib=G;v.busy=0;v.cut=gs.length>60;
+  }catch(e){if(S.lotv!==v)return;v.busy=0;v.err='讀不到紀錄，請確認網路後再試一次。'}
+  v.rev++;render();
+}
+const lotBtn=(pn,n,t)=>`<button class="btn sm" data-act="lotHist" data-pn="${esc(pn)}" data-n="${esc(n)}">${t||esc(n)}</button>`;
+function lotvHtml(v){
+  const top=`<div class="panel" role="dialog" aria-label="批號紀錄"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">批號 <span class="mono">${esc(v.n)}</span></h2><button class="btn sm" data-act="lotvClose">關閉</button></div>`;
+  if(v.busy)return top+`<p><span class="spin"></span>讀取紀錄中…</p></div>`;
+  if(v.err)return top+`<p class="st-bad">${esc(v.err)}</p><button class="btn" data-act="lotHist" data-pn="${esc(v.pn||'')}" data-n="${esc(v.n)}">重試</button></div>`;
+  const q=m=>((m.lots||[]).find(x=>x.n===v.n)||{}).q||0,pnow=p=>(itemByPn(p)||{}).pn||p;
+  const pns=[...new Set([...(v.pn?[v.pn]:[]),...v.list.map(m=>pnow(m.pn)),...(v.pn?[]:S.items.filter(i=>lotOn(i)&&S.stock.some(s=>s.pn===i.pn&&lotsAt(i.pn,s.loc,+s.qty).some(x=>x.n===v.n))).map(i=>i.pn))])];
+  if(!pns.length)return top+`<p class="muted">查不到這個批號。請確認有沒有打錯；開批號之前的異動也查不到。</p></div>`;
+  return top+pns.map(pn=>{
+    const it=itemOf(pn)||{},now=S.stock.filter(s=>s.pn===pn).map(s=>[s.loc,(lotsAt(pn,s.loc,+s.qty).find(x=>x.n===v.n)||{}).q||0]).filter(x=>x[1]),L=v.list.filter(m=>pnow(m.pn)===pn);
+    const row=m=>{
+      const n=q(m),sib=m.grp?v.sib.filter(x=>x.grp===m.grp):[];let t='',more='',k='mute';
+      if(m.ret){t=m.bad?'退料（不良品，算報廢）':'退料';k=m.bad?'bad':'ok'}
+      else if(m.type==='in'){t=m.grp?'生產入庫':'入庫';k='ok';const u=sib.filter(x=>x.type==='out');if(u.length)more=`<div class="small">用了：${u.map(x=>`${esc(x.pn)} × ${fmt(x.qty)}${(x.lots||[]).length?'（'+x.lots.map(y=>lotBtn(pnow(x.pn),y.n,esc(y.n)+' × '+fmt(y.q))).join(' ')+'）':''}`).join('、')}</div>`}
+      else if(m.type==='out'){t='出庫・'+whyOf(m);k='bad';if(m.mk){const f=sib.find(x=>x.type==='in'&&!x.ret&&x.pn===m.mk.pn);more=`<div class="small">做進：${esc(m.mk.pn)} × ${fmt(m.mk.q)}${f&&(f.lots||[]).length?'　成品批號 '+f.lots.map(y=>lotBtn(pnow(f.pn),y.n)).join(' '):''}</div>`}}
+      else if(m.type==='transfer'){t='移庫';k='warn'}
+      else{t=m.memo||'盤點更正';k='warn'}
+      return `<div class="item"><div class="t"><div class="row"><span class="pill ${k}">${esc(t)}</span><span class="small muted">${ymd(m.at)} ${hhmm(m.at)}</span></div><span class="small muted">${esc(m.loc||'')}${m.to?' → '+esc(m.to):''}・${esc(m.by||'')}${m.memo&&t!==m.memo?'・'+esc(m.memo):''}</span>${more}</div><span class="qty">${m.type==='out'?'−':m.type==='in'?'+':''}${fmt(n)}</span></div>`;
+    };
+    return `<div style="margin-bottom:14px"><div class="pn">${esc(pn)}</div><div class="small muted">${esc(it.name||'')}</div><p style="margin:6px 0">現在還有 <b>${fmt(now.reduce((a,x)=>a+x[1],0))}</b>${now.length?'：'+now.map(([l,n])=>`<span class="loc">${esc(l)}</span> ${fmt(n)}`).join('、'):''}</p><div class="list">${L.length?L.map(row).join(''):'<p class="small muted">還沒有這一批的異動紀錄。</p>'}</div></div>`;
+  }).join('')+`<p class="small muted">${v.n===LOT_OLD?'「舊批」是打開批號之前就有的庫存，更早的來源查不到。':v.n===LOT_NA?'「未標批號」是舊版 App 入庫的，查不到批號。':'沒列出的可能是舊版 App 做的異動，或已經被清掉的紀錄。'}${v.cut?'只顯示最近 60 次生產的細節。':''}</p></div>`;
+}
+
+/* ---- 出庫原因 ---- */
+const WHYS=['領料','報廢','退貨給廠商','其他'];
+const WHYALL=['領料','生產用料','報廢','退貨給廠商','其他','料號淘汰','未填'];
+const whyOf=m=>m.bad?'報廢':m.ret?m.rwhy||'領料':m.type==='out'?m.why||'未填':'';
+const whyCur=()=>xbomOn()?'生產用料':WHYS.includes(S.form.xwhy)?S.form.xwhy:'領料';
+const whyHtml=()=>`<div id="x-whyw"><label style="margin-top:12px">出庫原因</label><div class="chips">${WHYS.map(k=>`<button type="button" class="chip" data-act="pickWhy" data-v="${k}">${k}</button>`).join('')}</div></div>`;
+const memoLbl=t=>t!=='out'?'備註（選填）':whyCur()==='其他'?'說明（必填）':'領取人、用途（選填）';
+function whyLive(){
+  const e=$('#x-whyw');if(!e)return;e.hidden=xbomOn();const c=whyCur();
+  e.querySelectorAll('.chip').forEach(b=>{const on=b.dataset.v===c;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  const l=$('#x-memol'),t=memoLbl('out');if(l&&l.textContent!==t)l.textContent=t;
+}
+const askScrap=(key,act,d,o)=>ask({key,act,d,title:'確定要報廢嗎？',aria:'報廢確認',yes:'確定報廢',no:'先不要',danger:1,body:`<div class="sysq" style="margin:0 0 6px"><b>${fmt(o.qty)}</b><span class="mono muted">個${uPar(itemOf(o.pn),o.qty)}</span></div><p style="margin:0"><span class="pn">${esc(o.pn)}</span> ${esc((itemOf(o.pn)||{}).name||'')}</p><p style="margin:4px 0 0">${o.loc?`儲位 <span class="loc">${esc(o.loc)}</span>`:''}</p>${o.lots?`<p class="small" style="margin:4px 0 0">批號：${esc(o.lots)}</p>`:''}<p class="small muted" style="margin:8px 0 0">${esc(o.note)}</p>`});
+
+/* ---- 每月用量：領出去的減掉退回來的，退料算在原本出庫的那個月 ---- */
+const ymOf=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const ymRange=ym=>{const [y,m]=ym.split('-').map(Number);return [+new Date(y,m-1,1),+new Date(y,m,1)]};
+const ymSay=ym=>ym.replace('-',' 年 ').replace(/ 0/,' ')+' 月';
+async function useLoad(ym){
+  const [a,b]=ymRange(ym),[x,y]=await Promise.all([mvFind([['at','>=',a],['at','<',b]],m=>m.at>=a&&m.at<b),mvFind([['rat','>=',a],['rat','<',b]],m=>m.rat>=a&&m.rat<b)]);
+  return {ym,list:[...x.filter(m=>m.type==='out'&&!m.ret),...y.filter(m=>m.ret)].sort((p,q)=>q.at-p.at)};
+}
+/* 回傳 [{why,n,qty,by:Map(料號→數量)}]，順序固定 */
+function useSum(list){
+  const T=new Map(),add=(w,pn,q,n)=>{const o=T.get(w)||T.set(w,{why:w,n:0,qty:0,by:new Map()}).get(w);o.qty+=q;o.n+=n;o.by.set(pn,(o.by.get(pn)||0)+q)};
+  list.forEach(m=>{
+    const pn=(itemByPn(m.pn)||{}).pn||m.pn,q=+m.qty||0;
+    if(m.ret){add(m.rwhy||'領料',pn,-q,0);if(m.bad)add('報廢',pn,q,1)}
+    else add(whyOf(m),pn,q,1);
+  });
+  return [...T.values()].sort((a,b)=>{const i=x=>{const k=WHYALL.indexOf(x);return k<0?99:k};return i(a.why)-i(b.why)});
+}
+const useTxt=L=>L.length?L.map(x=>`${x.why} ${fmt(x.qty)}`).join('、'):'無';
+function monHtml(){
+  const M=S.mon,now=ymOf(Date.now());
+  let h=`<div class="panel" role="dialog" aria-label="每月用量"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">每月用量</h2><button class="btn sm" data-act="monClose">關閉</button></div>
+  <div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="monGo" data-d="-1" aria-label="上個月">‹</button><b class="grow" style="text-align:center">${ymSay(M.ym)}</b><button class="btn sm" data-act="monGo" data-d="1" aria-label="下個月" ${M.ym>=now?'disabled':''}>›</button></div>`;
+  if(M.busy)return h+`<p><span class="spin"></span>計算中…</p></div>`;
+  if(M.err)return h+`<p class="st-bad">讀不到紀錄，請確認網路。</p><button class="btn" data-act="monGo" data-d="0">重試</button></div>`;
+  const L=useSum(M.list);
+  if(!L.length)return h+`<p class="muted">這個月沒有出庫紀錄。</p></div>`;
+  h+=`<div>${L.map(x=>`<button class="lrow ${M.why===x.why?'on':''}" data-act="monWhy" data-v="${esc(x.why)}" aria-expanded="${M.why===x.why}"><span class="grow"><b>${esc(x.why)}</b> <span class="small muted">${x.n} 筆</span></span><span class="q">${fmt(x.qty)}</span></button>`).join('')}</div><p class="small muted" style="margin:8px 0">已經扣掉退回來的。退料算在當初出庫的那個月。點一個原因看是哪些料號。</p>`;
+  const w=L.find(x=>x.why===M.why);
+  if(w){
+    const R=M.list.filter(m=>whyOf(m)===w.why||(m.ret&&(m.rwhy||'領料')===w.why)),N=M.all?R:R.slice(0,30);
+    h+=`<div class="title" style="margin-top:14px">${esc(w.why)}：各料號</div>${[...w.by].sort((a,b)=>b[1]-a[1]).slice(0,50).map(([p,q])=>`<div class="row small" style="padding:4px 0"><span class="grow"><span class="pn">${esc(p)}</span> ${esc((itemOf(p)||{}).name||'')}</span><b>${fmt(q)}</b></div>`).join('')}
+    <div class="title" style="margin-top:14px">${esc(w.why)}：每一筆</div><div class="list">${N.map(m=>mvRow(m,1)).join('')}</div>${N.length<R.length?`<button class="btn" style="width:100%;margin-top:8px" data-act="monAll">顯示全部 ${R.length} 筆</button>`:''}`;
+  }
+  return h+`<button class="btn" style="width:100%;margin-top:14px" data-act="monCsv">匯出這個月（CSV）</button></div>`;
+}
+async function monLoad(){const M=S.mon;M.busy=1;M.err=0;M.rev++;render();try{const r=await useLoad(M.ym);M.list=r.list}catch{M.err=1}M.busy=0;M.rev++;if(S.mon===M)render()}
+
+/* ---- 異動紀錄的一列（近期異動、每月用量共用） ---- */
+const MVN={in:'入庫',out:'出庫',transfer:'移庫',adjust:'更正'};
+const mvName=m=>m.ret?(m.bad?'退料不良品':'退料'):MVN[m.type]||m.type;
+const canRet=m=>m.type==='out'&&!['報廢','退貨給廠商','料號淘汰'].includes(whyOf(m));
+const retDone=id=>S.moves.reduce((a,m)=>a+(m.ret&&m.ref===id?+m.qty||0:0),0);
+function mvRow(m,noDel){
+  const K={in:'ok',out:'bad',transfer:'warn',adjust:'warn'},adj=m.type==='adjust'&&!m.bad,diff=adj?m.qty-m.from:m.qty,rd=canRet(m)?retDone(m.id):0,w=m.type==='out'?whyOf(m):'';
+  const info=[esc(m.loc)+(m.type==='transfer'?' → '+esc(m.to):''),adj?fmt(m.from)+' → '+fmt(m.qty):'',m.qin?'填 '+esc(m.qin):'',(m.lots||[]).length?'批號 '+m.lots.map(x=>esc(x.n)+(m.lots.length>1?' × '+fmt(x.q):'')).join('、'):'',m.ret?(m.ref?'原本 '+ymd(m.rat)+' 出庫（'+esc(m.rwhy||'')+'）':'無原單'):'',m.memo?esc(m.memo):'',esc(m.by||''),when(m.at)].filter(Boolean).join('・');
+  const left=(+m.qty||0)-rd;
+  return `<div class="item"><div class="t"><div class="row"><span class="pill ${m.bad?'bad':K[m.type]||'mute'}">${esc(mvName(m))}</span>${w?`<span class="pill ${w==='報廢'?'bad':'mute'}">${esc(w)}</span>`:''}<span class="pn">${esc(m.pn)}</span></div><span class="small muted">${info}</span>${rd?`<br><span class="small">已退 ${fmt(rd)}</span>`:''}</div><span class="qty">${m.bad?fmt(m.qty):adj?(diff>0?'+':'−')+fmt(Math.abs(diff)):(m.type==='out'?'−':m.type==='in'?'+':'')+fmt(m.qty)}</span><span class="mvb">${canRet(m)&&left>0?`<button class="btn sm" data-act="retOpen" data-id="${esc(m.id)}">退料</button>`:''}${noDel?'':`<button class="btn sm ${S.confirm==='m'+m.id?'armed':''}" data-act="delMove" data-id="${esc(m.id)}">${S.confirm==='m'+m.id?'確定':'刪除'}</button>`}</span></div>`;
+}
+
+/* ---- 退料 ---- */
+/* 原本那筆是哪幾批、各還能退幾個；沒有批號資料就回傳空的 */
+const retLots=R=>R.m&&lotOn(itemByPn(R.m.pn))?(R.m.lots||[]).map(x=>({n:x.n,q:x.q-((R.got.by||{})[x.n]||0)})):[];
+const retPn=R=>R.m?(itemByPn(R.m.pn)||{}).pn||'':norm(S.form.rpn);
+function retHtml(){
+  const R=S.ret,m=R.m,f=S.form,pn=retPn(R),it=itemOf(pn);
+  let h=`<div class="panel" role="dialog" aria-label="退料"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">${m?'退料':'退料（沒有原單）'}</h2><button class="btn sm" data-act="retClose">關閉</button></div>`;
+  if(R.busy)return h+`<p><span class="spin"></span>讀取中…</p></div>`;
+  if(m){
+    const left=m.qty-(R.got.total||0);
+    h+=`<p style="margin:0"><span class="pn">${esc(pn||m.pn)}</span> ${esc((it||{}).name||'')}</p><p class="small muted" style="margin:4px 0 0">${ymd(m.at)} 從 ${esc(m.loc)} 出庫 ${fmt(m.qty)}（${esc(whyOf(m))}）${R.got.total?'・已退 '+fmt(R.got.total):''}・<b>最多還能退 ${fmt(left)}</b></p>`;
+    if(!it)return h+`<p class="st-bad">這個料號已經不在主檔，不能退料。請先把料號加回來。</p></div>`;
+  }else h+=`<label for="r-pn">料號</label><input id="r-pn" type="text" data-k="rpn" data-dl="dl-rpn" autocomplete="off" autocapitalize="characters" value="${esc(f.rpn||'')}"><datalist id="dl-rpn">${actItems().map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist><div class="hint" id="r-hint"></div>`;
+  h+=`<label>東西的狀況</label><div class="seg"><button type="button" class="${R.bad?'':'on'}" data-act="retBad" data-v="">好的，放回庫存</button><button type="button" class="${R.bad?'on':''}" data-act="retBad" data-v="1">不良品，算報廢</button></div>
+    <label for="r-qty">退幾個</label>${uField('r','')}<div id="r-lotw"></div>
+    ${R.bad?`<p class="small muted" style="margin:10px 0 0">不良品不會加回庫存，只會從原本的用量改算成報廢。</p>`:`<label for="r-loc">放回哪個儲位</label><input id="r-loc" type="text" data-k="rloc" data-dl="dl-rloc" autocomplete="off" autocapitalize="characters" value="${esc(f.rloc||'')}"><datalist id="dl-rloc">${locOpts()}</datalist><div id="r-chips"></div>`}
+    <label for="r-memo">${m?'備註（選填）':'說明（必填，例如誰退的、哪張單）'}</label><input id="r-memo" type="text" data-k="rmemo" autocomplete="off" value="${esc(f.rmemo||'')}">
+    <p class="hint bad" id="r-msg" role="alert"></p><button class="btn primary big" data-act="retGo">確認退料</button></div>`;
+  return h;
+}
+function retLive(){
+  const R=S.ret;if(!R||R.busy||!$('#r-qty'))return;const f=S.form,pn=retPn(R),it=itemOf(pn);
+  const h=$('#r-hint');if(h){h.className='hint '+(!pn?'':it?'ok':'warn');h.textContent=!pn?'':it?`${it.name||'（無品名）'}・現有 ${fmt(totOf(pn))}`:'主檔沒有這個料號。'}
+  uLive('r');
+  const c=$('#r-chips');if(c)c.innerHTML=it?locPick(pn,'retLoc',f.rloc,''):'';
+  const e=$('#r-lotw');if(!e)return;
+  const o=retLots(R),free=lotOn(it)&&!o.length,sg=JSON.stringify([pn,o,free,R.lot]);if(e.dataset.sg===sg)return;e.dataset.sg=sg;
+  const chip=(n,s)=>`<button type="button" class="chip ${R.lot===n?'on':''}" data-act="retLot" data-v="${esc(n)}"><span class="mono">${esc(n)}</span>${s?`<span class="small muted">${s}</span>`:''}</button>`;
+  e.innerHTML=o.length?`<label>退回哪一批</label><div class="chips">${o.map(x=>chip(x.n,'還能退 '+fmt(Math.max(0,x.q)))).join('')}</div>`
+    :free?`<label for="r-lot">批號${R.m?'（原本那筆沒有記批號）':''}</label><input id="r-lot" type="text" data-k="rlot" autocomplete="off" autocapitalize="characters" maxlength="30" placeholder="看標籤填，或點下面的" value="${esc(f.rlot||'')}"><div class="chips" style="margin-top:8px">${[...new Set([...lotNames(pn).map(x=>x.n),LOT_OLD])].slice(0,6).map(n=>`<button type="button" class="chip" data-act="retLotF" data-v="${esc(n)}"><span class="mono">${esc(n)}</span></button>`).join('')}</div>`:'';
+}
+async function retSubmit(){
+  const R=S.ret,f=S.form,bad=t=>{const e=$('#r-msg');if(e)e.textContent=t};if(!R||R.busy)return;bad('');
+  const m=R.m,pn=retPn(R),it=itemOf(pn),memo=(f.rmemo||'').trim(),loc=R.bad?(m?m.loc:''):norm(f.rloc);
+  if(!it)return bad(pn?'主檔沒有這個料號，請檢查有沒有打錯。':'請填料號。');
+  if(uChg('r'))return;const U=uForm('r'),qty=U.n;
+  if(!U.ok||qty<1)return bad('退幾個請填 1 以上的整數。');if(qty>QMAX)return bad(QBIG+'。');
+  if(m&&qty>m.qty-(R.got.total||0))return bad(`最多還能退 ${fmt(m.qty-(R.got.total||0))}。`);
+  if(!R.bad){if(!loc)return bad('請選要放回哪個儲位。');if(!S.locs.some(l=>l.code===loc))return bad('這個儲位不存在，請選清單裡的儲位。');if(isOff(it))return bad(`${pn} 已停用，不能放回庫存。請先重新啟用。`)}
+  if(!m&&!memo){bad('沒有原單的退料，請寫一下說明。');const e=$('#r-memo');if(e)e.focus();return}
+  const o=retLots(R);let lot='';
+  if(o.length){lot=R.lot;const x=o.find(x=>x.n===lot);if(!x)return bad('請選要退回哪一批。');if(qty>x.q)return bad(`批號 ${lot} 最多還能退 ${fmt(Math.max(0,x.q))}。`)}
+  else if(lotOn(it)){lot=lotName(f.rlot);if(!lot)return bad('請填批號，或點下面的。');if(lot.includes('|'))return bad('批號不能用「|」。')}
+  if(R.bad){
+    const key='rbad:'+[m?m.id:'',pn,qty,lot,memo].join('|');
+    if(!okd(key)&&!(S.me&&S.me.role==='viewer')){askScrap(key,'retGo',{},{pn,qty,loc:'',lots:lot,note:'不加回庫存，會算成報廢。'});return}
+  }
+  const now=Date.now(),old=lot?lotNames(pn).find(x=>x.n===lot):null,ls=lot?[{n:lot,q:qty,at:old?old.at:lot===LOT_OLD?0:((m&&(m.lots||[]).find(x=>x.n===lot))||{}).at??(m?m.at-1:now)}]:null;
+  const mv={pn,qty,ret:1,rwhy:m?whyOf(m):'領料',rat:m?m.at:now,...(m?{ref:m.id}:{}),...(U.typed?{qin:U.typed}:{}),...(memo?{memo}:{})};
+  const u=R.bad?{ops:[],moves:[{...mv,type:'adjust',loc,from:qty,bad:true,...(ls?{lots:[{n:lot,q:qty}]}:{})}]}
+    :{ops:[{pn,loc,d:qty,...(ls?{lot:{list:ls}}:{})}],moves:[{...mv,type:'in',loc,lotOp:0}]};
+  if(m)u.lim=[{p:'meta/ret_'+m.id,add:qty,max:+m.qty,...(o.length?{lot,lmax:m.lots.find(x=>x.n===lot).q}:{})}];
+  const had=+(S.stock.find(s=>s.pn===pn&&s.loc===loc)||{}).qty||0;let Q;
+  const ok=await w(async()=>{Q=await stockPost('return',[u],{label:`退料 ${pn} × ${qty}${R.bad?'（不良品）':' → '+loc}`})});
+  if(!ok){if(m)retGot(R);return}
+  S.ret=null;const M=S.mon;S.mon=null;
+  setDone(doneT(Q,R.bad?'不良品退料':'退料'),[`${pn}${it.name?' '+it.name:''}　${R.bad?'':'＋'}${fmt(qty)}`,U.typed?'填的是 '+U.typed:'',lot?'批號：'+lot:'',R.bad?'改算成報廢，庫存沒有變':`${loc}：${fmt(had)} → ${fmt(had+qty)}`,m?'':'無原單'],pn);
+}
+async function retGot(R){try{const s=await withTimeout(db.doc('meta/ret_'+R.m.id).get(),6000);R.got=s.exists?s.data():{total:0}}catch{R.got={total:retDone(R.m.id),by:{}}}
+  R.busy=0;const o=retLots(R).filter(x=>x.q>0);if(!o.some(x=>x.n===R.lot))R.lot=o.length===1?o[0].n:'';R.rev++;if(S.ret===R)render()}
+
+/* @@TRIAL-BEGIN ---------- 缺料試算：只看不扣帳 ---------- */
+/* rows：[{pn,n}]；bomFn(pn)→BOM；have(pn)→現有總數。半成品先用現有的，不夠的才拆成零件。
+   先把「誰用到誰」排好順序，共用的零件加總後才比庫存，結果不受成品先後影響 */
+function trCalc(rows,bomFn,have){
+  const build=new Map(),dem=new Map(),deep=new Map(),add=(m,k,v)=>m.set(k,(m.get(k)||0)+v);
+  const walk=(pn,d,path)=>{if(d>20||path.includes(pn))return;if((deep.get(pn)??-1)<d)deep.set(pn,d);else if(deep.get(pn)>d)return;bomFn(pn).forEach(b=>walk(b.pn,d+1,[...path,pn]))};
+  rows.forEach(r=>{walk(r.pn,0,[]);add(build,r.pn,r.n)});
+  const semi=[],parts=[];
+  for(const [pn] of [...deep].sort((a,b)=>a[1]-b[1])){
+    const need=dem.get(pn)||0,h=have(pn),bom=bomFn(pn),lack=Math.max(0,need-h);
+    if(need)(bom.length?semi:parts).push({pn,need,have:h,short:lack});
+    const mk=(build.get(pn)||0)+(bom.length?lack:0);
+    if(mk&&bom.length)bom.forEach(b=>add(dem,b.pn,mk*(parseInt(b.qty,10)||0)));
+  }
+  const by=(a,b)=>(b.short>0)-(a.short>0)||a.pn.localeCompare(b.pn);
+  return {parts:parts.sort(by),semi:semi.sort(by),short:parts.filter(x=>x.short>0)};
+}
+/* 只做這一種時，最多能做幾個 */
+function trMax(pn,bomFn,have,cap){
+  if(!bomFn(pn).length)return 0;const ok=n=>!trCalc([{pn,n}],bomFn,have).short.length;
+  let lo=0,hi=1;while(hi<=cap&&ok(hi)){lo=hi;hi*=2}if(hi>cap){if(ok(cap))return cap;hi=cap}
+  while(hi-lo>1){const m=(lo+hi)>>1;if(ok(m))lo=m;else hi=m}return lo;
+}
+/* 缺 n 個要叫多少：換成整箱整包，往上進位 */
+function trOrder(n,box,pack){
+  if(!box&&!pack)return {b:0,p:0,e:n,n};
+  let b=0,p=0;if(box&&pack){b=Math.floor(n/box);p=Math.ceil((n-b*box)/pack);if(p*pack>=box){b++;p=0}}else if(box)b=Math.ceil(n/box);else p=Math.ceil(n/pack);
+  return {b,p,e:0,n:b*box+p*pack};
+}
+/* @@TRIAL-END */
+const trRows=()=>{const m=new Map();S.tr.rows.forEach(r=>{const pn=norm(r.pn),n=/^\d+$/.test(String(r.n).trim())?+r.n:0;if(pn&&n>0&&n<=QMAX)m.set(pn,(m.get(pn)||0)+n)});return [...m].map(([pn,n])=>({pn,n}))};
+const trNote=r=>{const pn=norm(r.pn),v=String(r.n).trim(),it=itemOf(pn);if(!pn)return ['',''];if(!it)return ['bad','主檔沒有這個料號。'];if(v&&!/^\d+$/.test(v))return ['bad','數量請填整數。'];if(+v>QMAX)return ['bad',QBIG+'。'];if(!bomOf(it).length)return ['bom','還沒設定 BOM，算不出來。'];return ['ok',`${it.name||'（無品名）'}・只做這一種，最多能做 ${fmt(trMax(pn,prodBomFn,totOf,QMAX))} 個`]};
+function trPage(){
+  const T=S.tr;
+  return pageHead('缺料試算','trBack')+`<section class="card"><p class="small muted" style="margin:0 0 8px">填要做什麼、做幾個，看料夠不夠。只是試算，不會扣庫存，也不會幫你保留料。</p>
+    ${T.rows.map((r,i)=>`<div class="asmrow"><div class="row"><input id="tr-${i}-pn" type="text" data-tr="${i}" data-trf="pn" data-dl="dl-tr" autocomplete="off" autocapitalize="characters" placeholder="成品料號" aria-label="成品料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><input id="tr-${i}-n" type="text" inputmode="numeric" data-tr="${i}" data-trf="n" autocomplete="off" placeholder="幾個" aria-label="做幾個" value="${esc(r.n)}" style="flex:1;min-width:0"><button class="btn sm" data-act="trDel" data-i="${i}" aria-label="移除">✕</button></div><div class="small" id="tr-${i}-m" style="margin-top:4px"></div></div>`).join('')}
+    <button class="btn" style="width:100%;margin-top:8px" data-act="trAdd">＋ 再加一種成品</button><datalist id="dl-tr">${actItems().filter(i=>i.type!=='原物料'||bomOf(i).length).map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist></section><div id="tr-out">${trOut()}</div>`;
+}
+function trOut(){
+  const R=trRows().filter(r=>bomOf(itemOf(r.pn)).length);if(!R.length)return '';
+  const C=trCalc(R,prodBomFn,totOf),nm=p=>esc((itemOf(p)||{}).name||''),it=itemOf;
+  const row=(x,semi)=>`<div class="item"><div class="t"><span class="pn">${esc(x.pn)}</span> <span class="small muted">${nm(x.pn)||(it(x.pn)?'':'（不在主檔）')}</span><span class="small" style="display:block">要 ${fmt(x.need)}${uPar(it(x.pn),x.need)}・有 ${fmt(x.have)}</span>${semi&&x.short?`<span class="small st-warn" style="display:block">不夠的 ${fmt(x.short)} 個，改用零件現做</span>`:''}</div>${semi?'':`<span class="qty ${x.short?'st-bad':'st-ok'}">${x.short?'缺 '+fmt(x.short):'夠'}</span>`}</div>`;
+  const miss=trRows().length-R.length;
+  let h=`<section class="card"><div class="banner ${C.short.length?'bad':'ok'}" style="display:block"><b>${C.short.length?`缺 ${C.short.length} 種零件`:'料都夠'}</b>${R.length>1?`<br><span class="small">${R.length} 種成品一起做的結果</span>`:''}</div>
+    <div class="title" style="margin-top:12px">零件</div><div class="list">${C.parts.map(x=>row(x)).join('')||'<p class="small muted">不需要另外的零件，用現有的半成品就夠。</p>'}</div>
+    ${C.semi.length?`<div class="title" style="margin-top:14px">半成品（先用現有的）</div><div class="list">${C.semi.map(x=>row(x,1)).join('')}</div>`:''}</section>`;
+  if(C.short.length)h+=`<section class="card"><div class="title">叫貨清單</div>${trGroups(C.short).map(([s,L],i)=>`<div style="margin-top:${i?16:4}px"><b>${esc(s||'沒有填廠商')}</b>${L.map(x=>`<div class="small" style="padding:4px 0">${esc(x.t)}</div>`).join('')}<div class="row" style="margin-top:6px"><button class="btn sm" data-act="trCopy" data-i="${i}">複製</button><a class="btn sm" href="${esc(lineUrl(trText([[s,L]])))}" target="_blank" rel="noopener">傳到 LINE</a></div></div>`).join('')}${trGroups(C.short).length>1?`<button class="btn" style="width:100%;margin-top:14px" data-act="trCopy" data-i="-1">複製全部廠商</button>`:''}</section>`;
+  else if(!miss)h+=`<section class="card"><div class="title">可以開始做</div>${R.map(r=>{const d=bomAlloc(bomOf(it(r.pn)),r.n,S.stock,lotFn),off=isOff(it(r.pn));return `<div style="margin-top:8px"><span class="pn">${esc(r.pn)}</span> × ${fmt(r.n)}${off?' <span class="pill warn">已停用</span>':`<div class="row" style="margin-top:6px"><button class="btn sm primary grow" data-act="trGo" data-t="make" data-pn="${esc(r.pn)}" data-n="${r.n}">去生產</button>${d.short.length?'':`<button class="btn sm grow" data-act="trGo" data-t="out" data-pn="${esc(r.pn)}" data-n="${r.n}">BOM 出庫</button>`}</div>`}</div>`}).join('')}</section>`;
+  return h;
+}
+function trGroups(short){
+  const g=new Map();short.forEach(x=>{const i=itemOf(x.pn)||{},o=trOrder(x.short,uOk(i.uBox),uOk(i.uPack)),s=(i.supplier||'').trim(),u=uSay(o);(g.get(s)||g.set(s,[]).get(s)).push({t:`${x.pn}${i.name?' '+i.name:''}　缺 ${fmt(x.short)} 個`+(u?`，叫 ${u}（${fmt(o.n)} 個）`:'')})});
+  return [...g].sort((a,b)=>(!a[0])-(!b[0])||a[0].localeCompare(b[0]));
+}
+const trText=G=>G.map(([s,L])=>`叫貨清單${s?'　'+s:'（沒有填廠商）'}　${ymd(Date.now())}\n`+L.map(x=>'・'+x.t).join('\n')).join('\n\n');
+function trLive(){const T=S.tr;if(!T||!$('#tr-out'))return;T.rows.forEach((r,i)=>{const e=$(`#tr-${i}-m`);if(!e)return;const [k,t]=trNote(r);e.className='small '+({ok:'muted',bad:'st-bad',bom:'st-warn'}[k]||'');e.innerHTML=esc(t)+(k==='bom'?` <button class="btn sm" data-act="editItem" data-id="${esc(itemOf(norm(r.pn)).id)}" data-b="1">設定 BOM</button>`:'')});$('#tr-out').innerHTML=trOut()}
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t)return;
+  if(t.dataset&&t.dataset.tr!==undefined&&S.tr){const r=S.tr.rows[+t.dataset.tr];if(r)r[t.dataset.trf]=t.value;clearTimeout(trLive.t);trLive.t=setTimeout(trLive,150)}
+  if(/^r-(pn|qty(-[bp])?|loc)$/.test(t.id))setTimeout(retLive,0);
+});
+function extraActs(){Object.assign(A,{
+  inLot(d){S.form.slot=d.v;const e=$('#s-lot');if(e)e.value=d.v},
+  asmLot(d){if(S.asm)S.asm.lot=d.v;const e=$('#as-lot');if(e)e.value=d.v},
+  xlotM(d){S.form.xlm=d.v||'';xLive()},
+  lotSw(d){S.form[d.k+'lot']=d.v;render()},
+  lotHist(d){const v=S.lotv={pn:d.pn||'',n:d.n,busy:1,rev:(S.lotv?S.lotv.rev:0)+1,list:[],sib:[],prev:S.lotv||null};render();const p=$('#xo .panel');if(p)p.scrollTop=0;return lotLoad(v)},
+  lotvClose(){const p=S.lotv&&S.lotv.prev;S.lotv=p&&!p.busy&&!p.err?p:null;if(S.lotv)S.lotv.rev+=1000;render()},
+  pickWhy(d){S.form.xwhy=d.v;xLive()},
+  mvWhy(d){S.mvWhy=d.v||'';render()},
+  monOpen(){S.mon={ym:ymOf(Date.now()),list:[],why:'',rev:0};return monLoad()},
+  monClose(){S.mon=null;render()},
+  monGo(d){const M=S.mon,[y,m]=M.ym.split('-').map(Number);M.ym=ymOf(+new Date(y,m-1+(+d.d),1));M.why='';M.all=0;return monLoad()},
+  monWhy(d){const M=S.mon;M.why=M.why===d.v?'':d.v;M.all=0;M.rev++;render()},
+  monAll(){S.mon.all=1;S.mon.rev++;render()},
+  monCsv(){const M=S.mon;saveFile('用量-'+M.ym+'-'+fstamp()+'.csv',toCsv([['時間','類型','原因','料號','品名','儲位','數量','用量（退料為負）','批號','退料：原本出庫日','操作人','備註']].concat(M.list.map(m=>[ymd(m.at)+' '+hhmm(m.at),mvName(m),whyOf(m),m.pn,(itemByPn(m.pn)||{}).name||'',m.loc||'',m.qty,m.ret?-m.qty:m.qty,lotSay(m.lots),m.ret&&m.ref?ymd(m.rat):m.ret?'無原單':'',m.by||'',m.memo||''])).concat([[],['原因','筆數','用量（已扣退料）']],useSum(M.list).map(x=>[x.why,x.n,x.qty]))),'text/csv')},
+  retOpen(d){
+    const m=d.id?S.moves.find(x=>x.id===d.id)||(S.mon&&S.mon.list.find(x=>x.id===d.id)):null;if(d.id&&!m){toast('這筆紀錄已經不在了','bad');return}
+    const f=S.form;uClear('r');['rlot','rmemo'].forEach(k=>f[k]='');f.rpn=m?(itemByPn(m.pn)||{}).pn||m.pn:'';f.rloc=m&&S.locs.some(l=>l.code===m.loc)?m.loc:'';
+    const R=S.ret={m,bad:false,lot:'',got:{total:0,by:{}},busy:m?1:0,rev:0};render();retLive();if(m)return retGot(R);
+  },
+  retClose(){S.ret=null;render()},
+  retBad(d){S.ret.bad=!!d.v;S.ret.rev++;render()},
+  retLot(d){S.ret.lot=d.v;retLive()},
+  retLotF(d){S.form.rlot=d.v;const e=$('#r-lot');if(e)e.value=d.v},
+  retLoc(d){S.form.rloc=d.loc;const e=$('#r-loc');if(e)e.value=d.loc;retLive()},
+  retGo(){return retSubmit()},
+  trOpen(d){S.tab='move';S.mtype='make';S.done=null;S.editItem=null;S.newItem=false;S.tr={rows:S.tr&&!(d&&d.pn)?S.tr.rows:[{pn:(d&&d.pn)||'',n:''}]};S.trOn=true;render();try{scrollTo(0,0)}catch{}const e=d&&d.pn&&$('#tr-0-n');if(e)e.focus()},
+  trBack(){S.trOn=false;render();try{scrollTo(0,0)}catch{}},
+  trAdd(){S.tr.rows.push({pn:'',n:''});render();const e=$(`#tr-${S.tr.rows.length-1}-pn`);if(e)e.focus()},
+  trDel(d){S.tr.rows.splice(+d.i,1);if(!S.tr.rows.length)S.tr.rows.push({pn:'',n:''});render()},
+  async trCopy(d){const G=trGroups(trCalc(trRows().filter(r=>bomOf(itemOf(r.pn)).length),prodBomFn,totOf).short);toast(await copyText(trText(+d.i<0?G:[G[+d.i]]))?'已複製':'複製失敗，請長按文字手動複製','')},
+  trGo(d){S.trOn=false;if(d.t==='make'){A.openAsm({pn:d.pn});S.asm.qty=String(d.n)}else{A.openMove({pn:d.pn,t:'out',bom:1});S.form.xqty=String(d.n)}render()},
+  qrLot(d){S.qr.lot=lotName(d.v);S.qr.rev=(S.qr.rev||0)+1;render()},
+})}
+
+extraActs();
 
 /* ---------- data ---------- */
 (async()=>{
@@ -3705,6 +4170,8 @@ function watchMe(onAdmin){
   watch(db.collection('counts'),'counts',(a,b)=>b.at-a.at);
   watch(db.collection('stock'),'stock',(a,b)=>a.pn.localeCompare(b.pn),x=>(+x.qty||0)>0);/* 數量 0 的庫存文件保留（帳本要對得起來），畫面上不顯示 */
   watch(db.collection('moves').orderBy('at','desc').limit(200),'moves',(a,b)=>b.at-a.at);
+  {const q=db.cloud?(f=>db.collection('meta').where(f,'>=','lot_').where(f,'<','lot`'))(firebase.firestore.FieldPath.documentId()):db.collection('meta');
+  q.onSnapshot(s=>{S.lots=new Map(s.docs.filter(d=>d.id.startsWith('lot_')).map(d=>[d.id.slice(4),d.data()]));if(S.items.some(lotOn)&&!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.editqty))render()},()=>{})}
   watch(db.collection('plans'),'plans',(a,b)=>(a.name||'').localeCompare(b.name||''));
   watch(db.collection('trash'),'trash',(a,b)=>b.at-a.at);
   let memOn=false;const watchMem=()=>{if(memOn)return;memOn=true;watch(db.collection('members'),'members',(a,b)=>(a.name||'').localeCompare(b.name||''))};
