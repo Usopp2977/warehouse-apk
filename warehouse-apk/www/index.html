@@ -228,6 +228,7 @@ input[data-dl]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www
 @media(max-width:345px){.micbtn{width:46px}#f-q{padding-left:12px;padding-right:6px}#f-q~.btn:not(.micbtn){padding-left:12px;padding-right:12px}}
 #prt{display:none}
 @media print{body>*:not(#prt){display:none!important}#prt{display:block!important;background:#fff;color:#000}.qrgrid{grid-template-columns:repeat(3,1fr)!important}}
+  .search::placeholder{font-size:14px}
 </style>
 
 <div id="app">
@@ -853,7 +854,7 @@ V.find=()=>{
   const q=(S.form.q||'').trim();
   const sb=sampleBanner();
   const head=`<section class="card">
-    <div class="row"><input id="f-q" class="search" type="text" data-k="q" data-live="1" data-enter="1" placeholder="料號、品名、廠商、儲位" value="${esc(S.form.q)}" autocomplete="off" autocapitalize="characters" enterkeyhint="search" aria-label="搜尋">${q?`<button class="btn" data-act="clearQ">清除</button>`:`<button class="btn primary" data-act="qrScan">掃碼</button>`}${micBtn()}</div>
+    <div class="row"><input id="f-q" class="search" type="text" data-k="q" data-live="1" data-enter="1" placeholder="料號/品名/儲位" value="${esc(S.form.q)}" autocomplete="off" autocapitalize="characters" enterkeyhint="search" aria-label="搜尋">${q?`<button class="btn" data-act="clearQ">清除</button>`:`<button class="btn primary" data-act="qrScan">掃碼</button>`}${micBtn()}</div>
     ${S.mic?`<p class="hint ok" role="status" id="mic-t" style="margin:8px 0 0">${esc(micText())}</p>`:''}
     ${q?(S.canAsk?`<button class="btn" style="width:100%;margin-top:10px" data-act="aiFind" ${S.ai&&S.ai.status==='busy'?'disabled':''}>${S.ai&&S.ai.status==='busy'?'尋找中…':(looksSpoken(q)?'用口語找（AI）':'想不起來？用描述找（AI）')}</button>`:''):`<div class="row" style="margin-top:10px">${S.canScan||NATIVE_OCR()?`<button class="btn grow" data-act="openScan" data-mode="search">拍照找料號</button>`:''}${S.canScan?`<button class="btn grow" data-act="openVis">以圖找零件</button>`:''}</div>`}</section>`;
   if(!q){
@@ -1325,7 +1326,7 @@ function pnChips(act){
   const L=[...new Set([...S.moves.map(m=>m.pn),...S.stock.map(s=>s.pn),...S.items.map(i=>i.pn)])].filter(pn=>{const it=itemOf(pn);return it&&!isOff(it)}).slice(0,4);
   return L.length?`<div class="chips" style="margin-top:8px">${L.map(pn=>`<button class="chip" data-act="${act}" data-pn="${esc(pn)}"><span class="mono">${esc(pn)}</span></button>`).join('')}</div>`:'';
 }
-/* 建議儲位：預設櫃位 → 已經放這個料號的 → 同區域的空儲位 → 其他空儲位 */
+/* 建議儲位：預設櫃位 → 已經放這個料號的 → 同區域的空儲位 → 其他空儲位；不到 4 個就補最近用過的、同區域的 */
 function locPick(pn,act,cur,skip,type){
   const it=itemOf(pn),used=locsWithStock(),out=[],zone=(it&&it.type)||type||'原物料';
   const add=(c,t)=>{if(c&&c!==skip&&!out.some(o=>o[0]===c)&&S.locs.some(l=>l.code===c))out.push([c,t])};
@@ -1333,6 +1334,10 @@ function locPick(pn,act,cur,skip,type){
   if(pn)S.stock.filter(x=>x.pn===pn).forEach(x=>add(x.loc,'現有 '+fmt(x.qty)));
   const free=S.locs.filter(l=>!used.has(l.code));
   free.filter(l=>l.zone===zone).concat(free.filter(l=>l.zone!==zone)).forEach(l=>add(l.code,'空'));
+  if(out.length<4){
+    const z=c=>(S.locs.find(l=>l.code===c)||{}).zone===zone,rec=[...new Set(S.moves.flatMap(m=>[m.to,m.loc]))].filter(Boolean);
+    for(const [L,t] of [[rec.filter(z),'最近用過'],[rec.filter(c=>!z(c)),'最近用過'],[S.locs.filter(l=>l.zone===zone).map(l=>l.code),'有放東西'],[S.locs.map(l=>l.code),'有放東西']])for(const c of L){if(out.length>=4)break;add(c,t)}
+  }
   return out.length?`<div class="chips" style="margin-top:8px">${out.slice(0,8).map(([c,t])=>`<button class="chip ${norm(cur)===c?'on':''}" data-act="${act}" data-loc="${esc(c)}"><span class="mono" style="white-space:normal;overflow-wrap:anywhere;text-align:left">${esc(pathOf(c)||c)}</span><span class="small muted">${t}</span></button>`).join('')}</div>`:'';
 }
 const mapBtn=(t,all)=>S.plans.length?`<button class="btn sm" style="margin-top:8px" data-act="mapPick" data-t="${t}" ${all?'data-all="1"':''}>從平面圖選</button>`:'';
@@ -1377,7 +1382,7 @@ function inHtml(){
 function outHtml(t){
   const f=S.form,pn=norm(f.xpn);
   return `<label for="x-pn">料號</label>
-    <div class="row"><input id="x-pn" type="text" data-k="xpn" data-dl="dl-pn2" autocomplete="off" autocapitalize="characters" placeholder="輸入、掃碼或點下面" value="${esc(f.xpn)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="xpn">掃碼</button></div>
+    <div class="row"><input id="x-pn" type="text" data-k="xpn" data-dl="dl-pn2" autocomplete="off" autocapitalize="characters" placeholder="輸入或點下面" value="${esc(f.xpn)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="xpn">掃碼</button></div>
     ${pn?'':pnChips('pickPn')}
     <div class="hint" id="x-phint"></div>
     <label for="x-qty">數量</label>${uField('x','')}
@@ -1432,7 +1437,7 @@ function makeHtml(){
       <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" data-as0="save" ${a.save?'checked':''} style="width:auto"> ${bomOf(itemOf(norm(a.out))).length?'取代這個料號目前的 BOM':'記成這個料號的 BOM，下次自動帶入'}</label>`;
   }
   const ready=!(ex&&!bom&&!manual);
-  return `<button class="btn" style="width:100%;margin-bottom:10px" data-act="trOpen">先算料夠不夠（缺料試算）</button><label for="as-out">要做的半成品或成品</label><div class="row"><input id="as-out" type="text" data-as0="out" data-dl="dl-asmo" autocomplete="off" autocapitalize="characters" placeholder="輸入、掃碼或點下面" value="${esc(a.out)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="aout">掃碼</button></div>
+  return `<button class="btn" style="width:100%;margin-bottom:10px" data-act="trOpen">先算料夠不夠（缺料試算）</button><label for="as-out">要做的半成品或成品</label><div class="row"><input id="as-out" type="text" data-as0="out" data-dl="dl-asmo" autocomplete="off" autocapitalize="characters" placeholder="輸入或點下面" value="${esc(a.out)}" style="flex:1;min-width:0"><button class="btn" data-act="qrScan" data-mode="aout">掃碼</button></div>
     ${pn||!picks.length?'':`<div class="chips" style="margin-top:8px">${picks.map(i=>`<button class="chip" data-act="asmPick" data-pn="${esc(i.pn)}"><span class="mono">${esc(i.pn)}</span><span class="small muted">${esc(i.type)}</span></button>`).join('')}</div>`}
     ${ex?`<div class="hint ok">${esc(ex.name||'（無品名）')}・現有 ${fmt(totOf(pn))}${bom?'　BOM：'+bomOf(ex).map(b=>esc(b.pn)+'×'+b.qty).join('、'):''}</div>`:`${pn?'<div class="hint warn">主檔沒有這個料號，完成時會先問你要不要新增。</div>':'<div class="hint">沒有料號可以空白，改填品名。</div>'}
     <label for="as-name">品名</label><input id="as-name" type="text" data-as0="name" autocomplete="off" value="${esc(a.name)}">
@@ -1471,7 +1476,7 @@ function bomEditor(k,self){
   const rows=S.form[k]||[],nm=pn=>{const x=itemOf(norm(pn));return x?`${esc(x.name||'')}・現有 ${fmt(totOf(x.pn))}`:pn?'<span class="st-warn">主檔沒有這個料號</span>':''};
   return `<div id="bom-ed"><div class="title" style="margin:16px 0 4px">BOM${self?`（做一個 ${esc(self)} 要用哪些零件）`:'（做一個要用哪些零件）'}</div>
   <p class="small muted" style="margin:0 0 4px">設定後，生產會自動扣料，出庫也能按 BOM 扣零件。不需要就留空，之後也能補。</p>
-  ${rows.map((r,i)=>`<div class="row" style="margin-top:8px"><input type="text" id="bom-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="pn" data-dl="dl-bomc" autocomplete="off" autocapitalize="characters" placeholder="零件料號" aria-label="零件料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><span class="small muted" style="white-space:nowrap">每個用</span><input type="number" min="1" inputmode="numeric" id="bomq-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="qty" aria-label="每個用幾個" value="${esc(r.qty)}" style="width:64px;flex:none"><button class="btn sm" data-act="bomDel" data-k="${k}" data-i="${i}" aria-label="移除這個零件">✕</button></div><div class="small muted" data-bomn="${i}">${nm(r.pn)}</div>`).join('')}
+  ${rows.map((r,i)=>`<div class="row" style="margin-top:8px"><input type="text" id="bom-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="pn" data-dl="dl-bomc" autocomplete="off" autocapitalize="characters" placeholder="料號" aria-label="零件料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><span class="small muted" style="white-space:nowrap">用</span><input type="number" min="1" inputmode="numeric" id="bomq-${i}" data-bomr="${i}" data-bomk="${k}" data-bomf="qty" aria-label="每個用幾個" value="${esc(r.qty)}" style="width:64px;flex:none"><button class="btn sm" data-act="bomDel" data-k="${k}" data-i="${i}" aria-label="移除這個零件">✕</button></div><div class="small muted" data-bomn="${i}">${nm(r.pn)}</div>`).join('')}
   <button class="btn sm" style="margin-top:8px" data-act="bomAdd" data-k="${k}">＋ 加零件</button>
   <datalist id="dl-bomc">${actItems().filter(x=>x.pn!==self).map(x=>`<option value="${esc(x.pn)}">${esc(x.name||'')}</option>`).join('')}</datalist></div>`;
 }
@@ -1767,7 +1772,12 @@ const A={
   toggleCounts(){S.showCounts=!S.showCounts;render()},
   async delMove(d){
     if(S.confirm!=='m'+d.id){S.confirm='m'+d.id;render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
-    S.confirm=null;if(await w(()=>db.doc('moves/'+d.id).delete()))toast('已刪除這筆異動');
+    S.confirm=null;const m=S.moves.find(x=>x.id===d.id);
+    if(m&&m.type==='out'&&!m.ret&&!(S.me&&S.me.role==='viewer')){/* 有退料的出庫不能單獨刪，不然用量只剩退回來的 */
+      let R;try{R=await mvFind([['ref','==',m.id]],x=>x.ref===m.id)}catch{render();toast('沒辦法確認這筆有沒有退料，請檢查網路後再試','bad');return}
+      if(R.length){render();toast(`這筆出庫有 ${R.length} 筆退料，不能單獨刪。請先刪掉它的退料紀錄`,'bad');return}
+    }
+    if(await w(()=>db.doc('moves/'+d.id).delete()))toast('已刪除這筆異動');
   },
   async delAllMoves(){
     if(S.confirm!=='mall'){S.confirm='mall';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
@@ -2084,7 +2094,7 @@ const A={
   },
   mapPart(d){const locs=[...new Set(S.stock.filter(x=>x.pn===d.pn).map(x=>x.loc))];openMap(locs)},
   mapLoc(d){const c=S.chk;S.chk=null;openMap([d.loc]);if(!S.map&&c){S.chk=c;render()}},
-  mapPick(d){const has=locsWithStock();const e=S.locs.map(l=>l.code).filter(c=>d&&d.all?true:!has.has(c));if(!e.length){toast(d&&d.all?'還沒有建立儲位':'沒有空儲位','bad');return}openMap(e,true);if(S.map)S.map.target=(d&&d.t)||'sloc'},
+  mapPick(d){const has=locsWithStock(),all=S.locs.map(l=>l.code),free=all.filter(c=>!has.has(c)),e=d&&d.all||!free.length?all:free;if(!e.length){toast('還沒有建立儲位','bad');return}if(!(d&&d.all)&&!free.length)toast('沒有空儲位，先列出全部儲位');openMap(e,true);if(S.map)S.map.target=(d&&d.t)||'sloc'},
   mapSel(d){
     if(!S.map)return;
     if(S.map.pick&&d.loc){if(S.map.target==='asloc'){if(S.asm)S.asm.loc=d.loc}else S.form[S.map.target||'sloc']=d.loc;S.map=null;render();toast('已選 '+d.loc);return}
@@ -2293,6 +2303,14 @@ function lotFix(doc,qty){
   return l.filter(x=>x.q>0);
 }
 const lotNo=(d,n)=>d+'-'+String(n).padStart(2,'0');
+/* 自動編號用到幾號：d、n 是最近一天（舊版只認得這兩個），top 記每一天的最大號，手填同樣格式的批號也算進去 */
+const lotDate=n=>{const m=/^(\d{6})-(\d{1,6})$/.exec(n||'');return m?[m[1],+m[2]]:null};
+const lotLast=(v,d)=>Math.max(v.d===d?+v.n||0:0,+((v.top||{})[d])||0);
+function lotMark(v,d,n){
+  const top={...(v.top||{})};if(v.d)top[v.d]=lotLast(v,v.d);top[d]=Math.max(top[d]||0,n);
+  const day=v.d&&v.d>d?v.d:d,keep=Object.keys(top).sort().slice(-60);
+  return {d:day,n:top[day],top:Object.fromEntries(keep.map(k=>[k,top[k]]))};
+}
 function txErr(code,msg,extra){const e=new Error(msg);e.code='wh/'+code;if(extra)Object.assign(e,extra);return e}
 const lotKeys=(pn,l)=>[...new Set(l.flatMap(x=>[x.n,pn+'|'+x.n]))];/* 搜尋用：只打批號、或料號＋批號都查得到 */
 async function txCore(T,job,ctx){
@@ -2314,7 +2332,11 @@ async function txCore(T,job,ctx){
     let s=await T.get('meta/lot_'+p.k);
     if(!s.exists)for(const o of p.was||[]){const w=await T.get('meta/lot_'+ctx.idOf(o,p.loc));if(w.exists&&(w.data().lots||[]).length){s=w;lotWas.push([ctx.idOf(o,p.loc),w.data()]);break}}
     lotDoc[i]=s.exists?s.data():null;
-    for(const t of p.st)if(t.o.lot&&t.o.lot.auto&&!num.has(p.pn)){const id='meta/lotn_'+ctx.idOf(p.pn,''),c=await T.get(id);num.set(p.pn,{id,v:c.exists?c.data():{}})}
+    for(const t of p.st)if(t.o.lot&&t.o.set==null&&(t.o.lot.auto||[{n:t.o.lot.n}].concat(t.o.lot.list||[]).some(x=>lotDate(x.n)))&&!num.has(p.pn)){
+      const id='meta/lotn_'+ctx.idOf(p.pn,'');let c=await T.get(id);
+      if(!c.exists)for(const o of p.was||[]){const w=await T.get('meta/lotn_'+ctx.idOf(o,''));if(w.exists){c=w;break}}/* 改過料號：接著舊料號的號碼編 */
+      num.set(p.pn,{id,v:c.exists?c.data():{}});
+    }
   }
   for(const x of job.lim||[]){const c=await T.get(x.p);lim.push({x,v:c.exists?c.data():{total:0,by:{}}})}
   for(const {x,v} of lim){
@@ -2345,12 +2367,14 @@ async function txCore(T,job,ctx){
       let g;
       if(L.from!=null){g=took[L.from]&&took[L.from].length?took[L.from].map(x=>({...x})):[{n:LOT_OLD,q:d,at:0}]}
       else if(L.list)g=L.list.map(x=>({n:x.n,q:x.q,at:x.at??ctx.now}));
-      else if(L.auto){const c=num.get(o.pn),n=Math.max(c.v.d===L.auto?+c.v.n||0:0,L.min||0)+1;c.v={d:L.auto,n};c.w=1;job.autoLot=lotNo(L.auto,n);g=[{n:lotNo(L.auto,n),q:d,at:ctx.now}]}
+      else if(L.auto){const c=num.get(o.pn),n=Math.max(lotLast(c.v,L.auto),L.min||0)+1;c.v=lotMark(c.v,L.auto,n);c.w=1;job.autoLot=lotNo(L.auto,n);g=[{n:lotNo(L.auto,n),q:d,at:ctx.now}]}
       else if(L.n)g=[{n:L.n,q:d,at:ctx.now}];
       else if(o.set!=null&&l.length)g=[{n:l[l.length-1].n,q:d,at:l[l.length-1].at}];/* 盤點多了：加到最新的批 */
       else g=[{n:LOT_NA,q:d,at:ctx.now}];
       let rest=d-lotSum(g);if(rest<0)lotCut(g,-rest);else if(rest>0)lotAdd(g,LOT_NA,rest,ctx.now);
-      g=g.filter(x=>x.q>0);g.forEach(x=>lotAdd(l,x.n,x.q,x.at));l.splice(0,l.length,...lotSort(l));took[i]=g;
+      g=g.filter(x=>x.q>0);
+      const c=!L.auto&&o.set==null&&num.get(o.pn);if(c)g.forEach(x=>{const t=lotDate(x.n);if(t&&t[1]>lotLast(c.v,t[0])){c.v=lotMark(c.v,...t);c.w=1}});
+      g.forEach(x=>lotAdd(l,x.n,x.q,x.at));l.splice(0,l.length,...lotSort(l));took[i]=g;
     }else took[i]=[];
     l.splice(0,l.length,...l.filter(x=>x.q>0));
   });
@@ -2963,7 +2987,8 @@ function reportText(use){
   wk.forEach(m=>{if(m.ret)rt++;else if(c[m.type]!=null)c[m.type]++;const k=m.by||'（未填）';by[k]=(by[k]||0)+1});
   const L=[`倉管週報　${ymd(now)}`,'',`庫存：${S.items.length} 種料號、${S.stock.length} 筆位置，合計 ${fmt(total)} PCS`,`今天核對：${done} / ${S.stock.length}`,''];
   L.push(`近 7 天異動${S.moves.length>=200?'（取最近 200 筆）':''}：入庫 ${c.in}、出庫 ${c.out}、移庫 ${c.transfer}、更正 ${c.adjust}${rt?`、退料 ${rt}`:''}`);
-  L.push('近 7 天用量（已扣退料）：'+useTxt(useSum(wk.filter(m=>m.type==='out'||m.ret))));
+  /* 退料跟著原本出庫的日期算；出庫太舊、沒載入的就都不算 */
+  L.push('近 7 天用量（已扣退料）：'+useTxt(useSum(S.moves.filter(m=>m.ret?(m.rat||m.at)>=now-7*DAY:m.type==='out'&&m.at>=now-7*DAY))));
   if(use)L.push(`${ymSay(use.ym)}用量（已扣退料）：`+useTxt(useSum(use.list)));
   const bk=Object.entries(by).sort((a,b)=>b[1]-a[1]);if(bk.length)L.push('操作人：'+bk.map(([k,v])=>`${k} ${v} 筆`).join('、'));
   L.push('');
@@ -2995,7 +3020,7 @@ Object.assign(A,{
       ['低庫存',[['料號','品名','目前總數','最低庫存']].concat(lowItems().map(i=>[i.pn,i.name||'',qm.get(i.pn)||0,+i.minQty]))],
       ['久未核對',[['儲位','路徑','筆數','天數']].concat(staleLocs().map(e=>[e.loc,pathOf(e.loc)||'',e.n,e.t?Math.floor((now-e.t)/DAY):'從未']))],
       ['近期異動',[['時間','類型','出庫原因','料號','儲位','移入','數量','批號','當時怎麼填','操作人','備註']].concat(S.moves.map(m=>[when(m.at),mvName(m),whyOf(m),m.pn,m.loc,m.to||'',+m.qty||0,lotSay(m.lots),m.qin||'',m.by||'',m.memo||'']))]];
-    const U=S.rep&&S.rep.use;if(U)sheets.push(['本月用量',[['原因','筆數','用量（已扣退料）']].concat(useSum(U.list).map(x=>[x.why,x.n,x.qty]))]);
+    const U=S.rep&&S.rep.use;if(U)sheets.push(['本月用量',[['原因','筆數','用量（已扣退料）']].concat(useSum(U.list).map(x=>[x.why,x.n,x.qty<0?useQ(x.qty):x.qty]))]);
     const c=v=>typeof v==='number'?`<Cell><Data ss:Type="Number">${v}</Data></Cell>`:`<Cell><Data ss:Type="String">${esc(String(v==null?'':v))}</Data></Cell>`;
     const xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+sheets.map(([n,rows])=>`<Worksheet ss:Name="${n}"><Table>${rows.map(r=>`<Row>${r.map(c).join('')}</Row>`).join('')}</Table></Worksheet>`).join('')+'</Workbook>';
     saveBlob('倉管週報-'+fstamp()+'.xls',new Blob([xml],{type:'application/vnd.ms-excel'}));
@@ -3813,7 +3838,8 @@ const lotDay=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return p(d.g
 const lotName=s=>String(s||'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
 /* 這個料號用過的批號（目前還有庫存的），最近的在前面 */
 function lotNames(pn){const m=new Map();S.stock.filter(s=>s.pn===pn).forEach(s=>lotsAt(pn,s.loc,+s.qty).forEach(x=>{const o=m.get(x.n);if(!o||o.at<x.at)m.set(x.n,x)}));return [...m.values()].sort((a,b)=>b.at-a.at)}
-const lotTop=(pn,d)=>lotNames(pn).reduce((m,x)=>{const r=x.n.startsWith(d+'-')?+x.n.slice(d.length+1):0;return r>m?r:m},0);
+/* 這一天編到幾號：看現有庫存，也看近期異動（用完的批號、舊版 App 手填的） */
+const lotTop=(pn,d)=>[...lotNames(pn),...S.moves.filter(m=>(m.lots||[]).length&&(m.pn===pn||(itemByPn(m.pn)||{}).pn===pn)).flatMap(m=>m.lots)].reduce((m,x)=>{const t=lotDate(x.n);return t&&t[0]===d&&t[1]>m?t[1]:m},0);
 function lotInHtml(id,it,val,attr,act){
   const d=lotDay(),names=lotNames(it.pn).filter(x=>x.n!==LOT_OLD&&x.n!==LOT_NA).slice(0,4);
   return `<label for="${id}">批號</label><input id="${id}" type="text" ${attr} autocomplete="off" autocapitalize="characters" maxlength="30" placeholder="留空就自動編號" value="${esc(val||'')}">
@@ -3868,8 +3894,9 @@ function lotExport(out,docs){
 async function lotImport(L){
   for(const x of Array.isArray(L)?L:[]){
     if(!x||!x.d||!/^(ret|lotn)_/.test(x.id||''))continue;
-    const c=await db.doc('meta/'+x.id).get(),o=c.exists?c.data():null,big=d=>String(d.d||'')+String(d.n||0).padStart(6,'0');
-    if(!o||(/^ret/.test(x.id)?(+x.d.total||0)>(+o.total||0):big(x.d)>big(o)))await db.doc('meta/'+x.id).set(x.d);
+    const c=await db.doc('meta/'+x.id).get(),o=c.exists?c.data():null;
+    if(o&&/^lotn/.test(x.id)){let v=o;for(const [k,n] of [...Object.entries(x.d.top||{}),[x.d.d,x.d.n]])if(k&&+n>lotLast(v,k))v=lotMark(v,k,+n);if(v!==o)await db.doc('meta/'+x.id).set({...v,at:Date.now()});continue}
+    if(!o||(+x.d.total||0)>(+o.total||0))await db.doc('meta/'+x.id).set(x.d);
   }
 }
 /* 「取代」匯入：舊的退料累計要一起清掉，不然備份裡的出庫會變成不能退 */
@@ -3939,17 +3966,22 @@ async function useLoad(ym){
   const [a,b]=ymRange(ym),[x,y]=await Promise.all([mvFind([['at','>=',a],['at','<',b]],m=>m.at>=a&&m.at<b),mvFind([['rat','>=',a],['rat','<',b]],m=>m.rat>=a&&m.rat<b)]);
   return {ym,list:[...x.filter(m=>m.type==='out'&&!m.ret),...y.filter(m=>m.ret)].sort((p,q)=>q.at-p.at)};
 }
+/* 退料的原單已經被刪掉：那筆出庫沒算進用量，退回來的也不能扣，不然會變負數 */
+const useIds=L=>new Set(L.filter(m=>m.type==='out'&&!m.ret).map(m=>m.id));
+const retLost=(m,ids)=>!!(m.ret&&m.ref&&!ids.has(m.ref));
+/* 退回來的比領出去的多（例如只有無原單的退料）：寫「退回 N」，不寫負數 */
+const useQ=q=>q<0?'退回 '+fmt(-q):fmt(q);
 /* 回傳 [{why,n,qty,by:Map(料號→數量)}]，順序固定 */
 function useSum(list){
-  const T=new Map(),add=(w,pn,q,n)=>{const o=T.get(w)||T.set(w,{why:w,n:0,qty:0,by:new Map()}).get(w);o.qty+=q;o.n+=n;o.by.set(pn,(o.by.get(pn)||0)+q)};
+  const ids=useIds(list),T=new Map(),add=(w,pn,q,n)=>{const o=T.get(w)||T.set(w,{why:w,n:0,qty:0,by:new Map()}).get(w);o.qty+=q;o.n+=n;o.by.set(pn,(o.by.get(pn)||0)+q)};
   list.forEach(m=>{
     const pn=(itemByPn(m.pn)||{}).pn||m.pn,q=+m.qty||0;
-    if(m.ret){add(m.rwhy||'領料',pn,-q,0);if(m.bad)add('報廢',pn,q,1)}
+    if(m.ret){if(!retLost(m,ids))add(m.rwhy||'領料',pn,-q,0);if(m.bad)add('報廢',pn,q,1)}
     else add(whyOf(m),pn,q,1);
   });
   return [...T.values()].sort((a,b)=>{const i=x=>{const k=WHYALL.indexOf(x);return k<0?99:k};return i(a.why)-i(b.why)});
 }
-const useTxt=L=>L.length?L.map(x=>`${x.why} ${fmt(x.qty)}`).join('、'):'無';
+const useTxt=L=>L.length?L.map(x=>`${x.why} ${useQ(x.qty)}`).join('、'):'無';
 function monHtml(){
   const M=S.mon,now=ymOf(Date.now());
   let h=`<div class="panel" role="dialog" aria-label="每月用量"><div class="row" style="margin-bottom:8px"><h2 style="font-size:18px" class="grow">每月用量</h2><button class="btn sm" data-act="monClose">關閉</button></div>
@@ -3958,11 +3990,11 @@ function monHtml(){
   if(M.err)return h+`<p class="st-bad">讀不到紀錄，請確認網路。</p><button class="btn" data-act="monGo" data-d="0">重試</button></div>`;
   const L=useSum(M.list);
   if(!L.length)return h+`<p class="muted">這個月沒有出庫紀錄。</p></div>`;
-  h+=`<div>${L.map(x=>`<button class="lrow ${M.why===x.why?'on':''}" data-act="monWhy" data-v="${esc(x.why)}" aria-expanded="${M.why===x.why}"><span class="grow"><b>${esc(x.why)}</b> <span class="small muted">${x.n} 筆</span></span><span class="q">${fmt(x.qty)}</span></button>`).join('')}</div><p class="small muted" style="margin:8px 0">已經扣掉退回來的。退料算在當初出庫的那個月。點一個原因看是哪些料號。</p>`;
+  h+=`<div>${L.map(x=>`<button class="lrow ${M.why===x.why?'on':''}" data-act="monWhy" data-v="${esc(x.why)}" aria-expanded="${M.why===x.why}"><span class="grow"><b>${esc(x.why)}</b> <span class="small muted">${x.n} 筆</span></span><span class="q">${useQ(x.qty)}</span></button>`).join('')}</div><p class="small muted" style="margin:8px 0">已經扣掉退回來的。退料算在當初出庫的那個月。點一個原因看是哪些料號。</p>`;
   const w=L.find(x=>x.why===M.why);
   if(w){
     const R=M.list.filter(m=>whyOf(m)===w.why||(m.ret&&(m.rwhy||'領料')===w.why)),N=M.all?R:R.slice(0,30);
-    h+=`<div class="title" style="margin-top:14px">${esc(w.why)}：各料號</div>${[...w.by].sort((a,b)=>b[1]-a[1]).slice(0,50).map(([p,q])=>`<div class="row small" style="padding:4px 0"><span class="grow"><span class="pn">${esc(p)}</span> ${esc((itemOf(p)||{}).name||'')}</span><b>${fmt(q)}</b></div>`).join('')}
+    h+=`<div class="title" style="margin-top:14px">${esc(w.why)}：各料號</div>${[...w.by].sort((a,b)=>b[1]-a[1]).slice(0,50).map(([p,q])=>`<div class="row small" style="padding:4px 0"><span class="grow"><span class="pn">${esc(p)}</span> ${esc((itemOf(p)||{}).name||'')}</span><b>${useQ(q)}</b></div>`).join('')}
     <div class="title" style="margin-top:14px">${esc(w.why)}：每一筆</div><div class="list">${N.map(m=>mvRow(m,1)).join('')}</div>${N.length<R.length?`<button class="btn" style="width:100%;margin-top:8px" data-act="monAll">顯示全部 ${R.length} 筆</button>`:''}`;
   }
   return h+`<button class="btn" style="width:100%;margin-top:14px" data-act="monCsv">匯出這個月（CSV）</button></div>`;
@@ -4073,23 +4105,29 @@ function trOrder(n,box,pack){
 }
 /* @@TRIAL-END */
 const trRows=()=>{const m=new Map();S.tr.rows.forEach(r=>{const pn=norm(r.pn),n=/^\d+$/.test(String(r.n).trim())?+r.n:0;if(pn&&n>0&&n<=QMAX)m.set(pn,(m.get(pn)||0)+n)});return [...m].map(([pn,n])=>({pn,n}))};
-const trNote=r=>{const pn=norm(r.pn),v=String(r.n).trim(),it=itemOf(pn);if(!pn)return ['',''];if(!it)return ['bad','主檔沒有這個料號。'];if(v&&!/^\d+$/.test(v))return ['bad','數量請填整數。'];if(+v>QMAX)return ['bad',QBIG+'。'];if(!bomOf(it).length)return ['bom','還沒設定 BOM，算不出來。'];return ['ok',`${it.name||'（無品名）'}・只做這一種，最多能做 ${fmt(trMax(pn,prodBomFn,totOf,QMAX))} 個`]};
+const trNote=r=>{const pn=norm(r.pn),v=String(r.n).trim(),it=itemOf(pn);if(!pn)return v?['bad','還沒填料號。']:['',''];if(!it)return ['bad','主檔沒有這個料號。'];if(v&&!/^\d+$/.test(v))return ['bad','數量請填整數。'];if(+v>QMAX)return ['bad',QBIG+'。'];if(!bomOf(it).length)return ['bom','還沒設定 BOM，算不出來。'];return ['ok',`${it.name||'（無品名）'}・${+v>0?'':'還沒填數量・'}只做這一種，最多能做 ${fmt(trMax(pn,prodBomFn,totOf,QMAX))} 個`]};
 function trPage(){
   const T=S.tr;
   return pageHead('缺料試算','trBack')+`<section class="card"><p class="small muted" style="margin:0 0 8px">填要做什麼、做幾個，看料夠不夠。只是試算，不會扣庫存，也不會幫你保留料。</p>
-    ${T.rows.map((r,i)=>`<div class="asmrow"><div class="row"><input id="tr-${i}-pn" type="text" data-tr="${i}" data-trf="pn" data-dl="dl-tr" autocomplete="off" autocapitalize="characters" placeholder="成品料號" aria-label="成品料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><input id="tr-${i}-n" type="text" inputmode="numeric" data-tr="${i}" data-trf="n" autocomplete="off" placeholder="幾個" aria-label="做幾個" value="${esc(r.n)}" style="flex:1;min-width:0"><button class="btn sm" data-act="trDel" data-i="${i}" aria-label="移除">✕</button></div><div class="small" id="tr-${i}-m" style="margin-top:4px"></div></div>`).join('')}
+    ${T.rows.map((r,i)=>`<div class="asmrow"><div class="row"><input id="tr-${i}-pn" type="text" data-tr="${i}" data-trf="pn" data-dl="dl-tr" autocomplete="off" autocapitalize="characters" placeholder="成品料號" aria-label="成品料號" value="${esc(r.pn)}" style="flex:2;min-width:0"><input id="tr-${i}-n" type="text" inputmode="numeric" data-tr="${i}" data-trf="n" autocomplete="off" placeholder="幾個" aria-label="做幾個" value="${esc(r.n)}" style="flex:1;min-width:0;padding-left:10px;padding-right:10px"><button class="btn sm" data-act="trDel" data-i="${i}" aria-label="移除">✕</button></div><div class="small" id="tr-${i}-m" style="margin-top:4px"></div></div>`).join('')}
     <button class="btn" style="width:100%;margin-top:8px" data-act="trAdd">＋ 再加一種成品</button><datalist id="dl-tr">${actItems().filter(i=>i.type!=='原物料'||bomOf(i).length).map(i=>`<option value="${esc(i.pn)}">${esc(i.name||'')}</option>`).join('')}</datalist></section><div id="tr-out">${trOut()}</div>`;
 }
+/* 有填東西、但沒辦法算進去的列：[第幾列, 原因] */
+const trSkip=()=>S.tr.rows.flatMap((r,i)=>{
+  const pn=norm(r.pn),v=String(r.n).trim(),it=itemOf(pn);if(!pn&&!v)return [];
+  const y=!pn?'沒填料號':!it?'料號不在主檔':!bomOf(it).length?'沒有 BOM':!v||/^0+$/.test(v)?'沒填數量':!/^\d+$/.test(v)||+v>QMAX?'數量不對':'';
+  return y?[[i+1,y]]:[];
+});
 function trOut(){
   const R=trRows().filter(r=>bomOf(itemOf(r.pn)).length);if(!R.length)return '';
   const C=trCalc(R,prodBomFn,totOf),nm=p=>esc((itemOf(p)||{}).name||''),it=itemOf;
   const row=(x,semi)=>`<div class="item"><div class="t"><span class="pn">${esc(x.pn)}</span> <span class="small muted">${nm(x.pn)||(it(x.pn)?'':'（不在主檔）')}</span><span class="small" style="display:block">要 ${fmt(x.need)}${uPar(it(x.pn),x.need)}・有 ${fmt(x.have)}</span>${semi&&x.short?`<span class="small st-warn" style="display:block">不夠的 ${fmt(x.short)} 個，改用零件現做</span>`:''}</div>${semi?'':`<span class="qty ${x.short?'st-bad':'st-ok'}">${x.short?'缺 '+fmt(x.short):'夠'}</span>`}</div>`;
-  const miss=trRows().length-R.length;
-  let h=`<section class="card"><div class="banner ${C.short.length?'bad':'ok'}" style="display:block"><b>${C.short.length?`缺 ${C.short.length} 種零件`:'料都夠'}</b>${R.length>1?`<br><span class="small">${R.length} 種成品一起做的結果</span>`:''}</div>
+  const miss=trSkip(),ok=!C.short.length;
+  let h=`<section class="card"><div class="banner ${ok&&!miss.length?'ok':ok?'':'bad'}" style="display:block"><b>${!ok?`缺 ${C.short.length} 種零件`:miss.length?'還沒算完':'料都夠'}</b>${R.length>1?`<br><span class="small">${R.length} 種成品一起做的結果</span>`:''}${miss.length?`<br><span class="small">${miss.map(([n,y])=>`第 ${n} 列${y}`).join('、')}，沒有算進去。${ok?'其他列的料都夠。':''}</span>`:''}</div>
     <div class="title" style="margin-top:12px">零件</div><div class="list">${C.parts.map(x=>row(x)).join('')||'<p class="small muted">不需要另外的零件，用現有的半成品就夠。</p>'}</div>
     ${C.semi.length?`<div class="title" style="margin-top:14px">半成品（先用現有的）</div><div class="list">${C.semi.map(x=>row(x,1)).join('')}</div>`:''}</section>`;
   if(C.short.length)h+=`<section class="card"><div class="title">叫貨清單</div>${trGroups(C.short).map(([s,L],i)=>`<div style="margin-top:${i?16:4}px"><b>${esc(s||'沒有填廠商')}</b>${L.map(x=>`<div class="small" style="padding:4px 0">${esc(x.t)}</div>`).join('')}<div class="row" style="margin-top:6px"><button class="btn sm" data-act="trCopy" data-i="${i}">複製</button><a class="btn sm" href="${esc(lineUrl(trText([[s,L]])))}" target="_blank" rel="noopener">傳到 LINE</a></div></div>`).join('')}${trGroups(C.short).length>1?`<button class="btn" style="width:100%;margin-top:14px" data-act="trCopy" data-i="-1">複製全部廠商</button>`:''}</section>`;
-  else if(!miss)h+=`<section class="card"><div class="title">可以開始做</div>${R.map(r=>{const d=bomAlloc(bomOf(it(r.pn)),r.n,S.stock,lotFn),off=isOff(it(r.pn));return `<div style="margin-top:8px"><span class="pn">${esc(r.pn)}</span> × ${fmt(r.n)}${off?' <span class="pill warn">已停用</span>':`<div class="row" style="margin-top:6px"><button class="btn sm primary grow" data-act="trGo" data-t="make" data-pn="${esc(r.pn)}" data-n="${r.n}">去生產</button>${d.short.length?'':`<button class="btn sm grow" data-act="trGo" data-t="out" data-pn="${esc(r.pn)}" data-n="${r.n}">BOM 出庫</button>`}</div>`}</div>`}).join('')}</section>`;
+  else if(!miss.length)h+=`<section class="card"><div class="title">可以開始做</div>${R.map(r=>{const d=bomAlloc(bomOf(it(r.pn)),r.n,S.stock,lotFn),off=isOff(it(r.pn));return `<div style="margin-top:8px"><span class="pn">${esc(r.pn)}</span> × ${fmt(r.n)}${off?' <span class="pill warn">已停用</span>':`<div class="row" style="margin-top:6px"><button class="btn sm primary grow" data-act="trGo" data-t="make" data-pn="${esc(r.pn)}" data-n="${r.n}">去生產</button>${d.short.length?'':`<button class="btn sm grow" data-act="trGo" data-t="out" data-pn="${esc(r.pn)}" data-n="${r.n}">BOM 出庫</button>`}</div>`}</div>`}).join('')}</section>`;
   return h;
 }
 function trGroups(short){
@@ -4117,7 +4155,7 @@ function extraActs(){Object.assign(A,{
   monGo(d){const M=S.mon,[y,m]=M.ym.split('-').map(Number);M.ym=ymOf(+new Date(y,m-1+(+d.d),1));M.why='';M.all=0;return monLoad()},
   monWhy(d){const M=S.mon;M.why=M.why===d.v?'':d.v;M.all=0;M.rev++;render()},
   monAll(){S.mon.all=1;S.mon.rev++;render()},
-  monCsv(){const M=S.mon;saveFile('用量-'+M.ym+'-'+fstamp()+'.csv',toCsv([['時間','類型','原因','料號','品名','儲位','數量','用量（退料為負）','批號','退料：原本出庫日','操作人','備註']].concat(M.list.map(m=>[ymd(m.at)+' '+hhmm(m.at),mvName(m),whyOf(m),m.pn,(itemByPn(m.pn)||{}).name||'',m.loc||'',m.qty,m.ret?-m.qty:m.qty,lotSay(m.lots),m.ret&&m.ref?ymd(m.rat):m.ret?'無原單':'',m.by||'',m.memo||''])).concat([[],['原因','筆數','用量（已扣退料）']],useSum(M.list).map(x=>[x.why,x.n,x.qty]))),'text/csv')},
+  monCsv(){const M=S.mon,ids=useIds(M.list);saveFile('用量-'+M.ym+'-'+fstamp()+'.csv',toCsv([['時間','類型','原因','料號','品名','儲位','數量','用量（退料為負）','批號','退料：原本出庫日','操作人','備註']].concat(M.list.flatMap(m=>!m.ret?[[m,whyOf(m),m.qty]]:[...(m.bad?[[m,'報廢',m.qty]]:[]),[m,m.rwhy||'領料',retLost(m,ids)?0:-m.qty]]).map(([m,y,u])=>[ymd(m.at)+' '+hhmm(m.at),mvName(m),y,m.pn,(itemByPn(m.pn)||{}).name||'',m.loc||'',m.qty,u,lotSay(m.lots),m.ret&&m.ref?ymd(m.rat):m.ret?'無原單':'',m.by||'',m.memo||''])).concat([[],['原因','筆數','用量（已扣退料）']],useSum(M.list).map(x=>[x.why,x.n,x.qty<0?useQ(x.qty):x.qty]))),'text/csv')},
   retOpen(d){
     const m=d.id?S.moves.find(x=>x.id===d.id)||(S.mon&&S.mon.list.find(x=>x.id===d.id)):null;if(d.id&&!m){toast('這筆紀錄已經不在了','bad');return}
     const f=S.form;uClear('r');['rlot','rmemo'].forEach(k=>f[k]='');f.rpn=m?(itemByPn(m.pn)||{}).pn||m.pn:'';f.rloc=m&&S.locs.some(l=>l.code===m.loc)?m.loc:'';
